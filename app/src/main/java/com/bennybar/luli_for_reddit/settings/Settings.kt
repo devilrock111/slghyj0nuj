@@ -252,6 +252,7 @@ data class Settings(
     val hideReadPosts: Boolean = false, // skip already-read posts when feeds load
     val hideReadInSubreddits: Boolean = false, // …in single subreddits too (else front page / custom feeds only)
     val recentSubsByVisits: Boolean = false, // "Recently visited" lists the most visited first (#92), else the newest
+    val recentSubsShown: Int = 5, // how many "Recently visited" lists (#334); 0 = all it remembers
     val dimReadTextOnly: Boolean = false, // read posts: dim only title / text (images stay bright), else the whole card
     val dimRead: Boolean = true, // read posts dim at all (#106); off: history is still kept, nothing fades
     val subredditIcons: Boolean = true, // cards show the subreddit's icon (else its first letter)
@@ -351,12 +352,14 @@ data class Settings(
     val topBarMode: TopBarMode = TopBarMode.EXPANDABLE, // Posts-screen action layout
     val headerHeight: HeaderHeight = HeaderHeight.MEDIUM, // the Expandable bar's open header (#240)
     val cornerRoundness: CornerRoundness = CornerRoundness.ROUND, // feed posts' cards and media (#283)
+    val commentCornerRoundness: CornerRoundness = CornerRoundness.ROUND, // comment cards and Calm thread containers, each style's own radius at Round (#331)
     // The top bar menu panel's buttons and order, per mode (#108).
     val topBarMenuExpandable: List<TopBarMenuEntry> = TopBarMenuItem.parse(null, TopBarMode.EXPANDABLE),
     val topBarMenuFull: List<TopBarMenuEntry> = TopBarMenuItem.parse(null, TopBarMode.FULL),
     val navLabels: Boolean = true, // show text labels on the bottom nav bar
     val navStyle: Int = 0, // 0 bottom bar, 1 side bar, 2 both (#25)
     val inboxInProfile: Boolean = false, // Inbox opens from Profile's top bar instead of being a tab
+    val savedInProfile: Boolean = true, // your Profile shows a Saved tab; off: Saved only from its own page (#330)
     val sideBarItems: List<SideBarEntry> = SideBarItem.parse(null), // the side bar's entries under its tabs, and their order (#109)
     val exploreSections: List<ExploreEntry> = ExploreSection.parse(null), // Explore's sections, and their order (#161)
     val navOutline: Boolean = true, // thin outline around the floating bottom bar (#29)

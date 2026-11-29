@@ -39,6 +39,7 @@ final class SettingsStore {
         s.hideReadPosts = b("hideReadPosts", s.hideReadPosts)
         s.hideReadInSubreddits = b("hideReadInSubreddits", s.hideReadInSubreddits)
         s.recentSubsByVisits = b("recentSubredditsByVisits", s.recentSubsByVisits)
+        if let n = p.getInt("recentSubredditsShown") { s.recentSubsShown = max(n, 0) }
         s.dimReadTextOnly = b("dimReadTextOnly", s.dimReadTextOnly)
         s.dimRead = b("dimRead", s.dimRead)
         s.subredditIcons = b("subredditIcons", s.subredditIcons)
@@ -136,11 +137,15 @@ final class SettingsStore {
         if let m = p.getInt("cornerRoundness") {
             s.cornerRoundness = CornerRoundness(rawValue: min(max(m, 0), CornerRoundness.allCases.count - 1))!
         }
+        if let m = p.getInt("commentCornerRoundness") {
+            s.commentCornerRoundness = CornerRoundness(rawValue: min(max(m, 0), CornerRoundness.allCases.count - 1))!
+        }
         if let m = p.getInt("topBarMode") {
             s.topBarMode = TopBarMode(rawValue: min(max(m, 0), TopBarMode.allCases.count - 1))!
         }
         s.navLabels = b("navLabels", s.navLabels)
         s.inboxInProfile = b("inboxInProfile", s.inboxInProfile)
+        s.savedInProfile = b("savedInProfile", s.savedInProfile)
         s.navStyle = min(max(p.getInt("navStyle") ?? s.navStyle, 0), 2)
         s.navOutline = b("navOutline", s.navOutline)
         s.backScrollsToTop = b("backScrollsToTop", s.backScrollsToTop)
@@ -255,6 +260,7 @@ final class SettingsStore {
     func setHideReadPosts(_ v: Bool) { p.setBool("hideReadPosts", v); set { $0.hideReadPosts = v } }
     func setHideReadInSubreddits(_ v: Bool) { p.setBool("hideReadInSubreddits", v); set { $0.hideReadInSubreddits = v } }
     func setRecentSubsByVisits(_ v: Bool) { p.setBool("recentSubredditsByVisits", v); set { $0.recentSubsByVisits = v } }
+    func setRecentSubsShown(_ v: Int) { p.setInt("recentSubredditsShown", v); set { $0.recentSubsShown = v } }
     /// Off leaves `dimReadTextOnly` as it was, so turning dimming back on restores the old choice.
     func setReadDim(_ v: ReadDim) {
         p.setBool("dimRead", v != .off)
@@ -335,6 +341,7 @@ final class SettingsStore {
     func setResumeThreads(_ v: Bool) { p.setBool("resumeThreads", v); set { $0.resumeThreads = v } }
     func setTopBarMode(_ v: TopBarMode) { p.setInt("topBarMode", v.rawValue); set { $0.topBarMode = v } }
     func setCornerRoundness(_ v: CornerRoundness) { p.setInt("cornerRoundness", v.rawValue); set { $0.cornerRoundness = v } }
+    func setCommentCornerRoundness(_ v: CornerRoundness) { p.setInt("commentCornerRoundness", v.rawValue); set { $0.commentCornerRoundness = v } }
     func setTitleTextScale(_ v: Double) { p.setDouble("titleTextScale", v); set { $0.titleTextScale = v } }
     func setPostTextScale(_ v: Double) { p.setDouble("postTextScale", v); set { $0.postTextScale = v } }
     func setCommentTextScale(_ v: Double) { p.setDouble("commentTextScale", v); set { $0.commentTextScale = v } }
@@ -352,6 +359,7 @@ final class SettingsStore {
 
     func setNavLabels(_ v: Bool) { p.setBool("navLabels", v); set { $0.navLabels = v } }
     func setInboxInProfile(_ v: Bool) { p.setBool("inboxInProfile", v); set { $0.inboxInProfile = v } }
+    func setSavedInProfile(_ v: Bool) { p.setBool("savedInProfile", v); set { $0.savedInProfile = v } }
     func setNavStyle(_ v: Int) { p.setInt("navStyle", v); set { $0.navStyle = v } }
     func setNavOutline(_ v: Bool) { p.setBool("navOutline", v); set { $0.navOutline = v } }
     func setBackScrollsToTop(_ v: Bool) { p.setBool("backScrollsToTop", v); set { $0.backScrollsToTop = v } }
