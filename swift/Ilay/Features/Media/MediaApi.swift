@@ -10,6 +10,17 @@ func postVideoUrl(_ p: Post) -> String {
     return p.gifMp4Url ?? direct
 }
 
+/// Whether `p` plays in its card by itself (with autoplay on and not blurred): a video
+/// Ilay can play, or a GIF through Reddit's mp4 of it. A GIF used to show one still
+/// frame until tapped (#323).
+func playsInline(_ p: Post) -> Bool {
+    switch p.type {
+    case .video: !isExternalVideo(p)
+    case .gif: p.gifMp4Url != nil
+    default: false
+    }
+}
+
 /// A video post Ilay can't play itself: a YouTube / Vimeo / other embed with no
 /// Reddit-hosted copy or direct file. It opens in its own app or the browser (it used
 /// to land on a "can't be played" error screen).
@@ -41,10 +52,14 @@ func externalVideoSource(_ p: Post) -> String {
     }
     var src = postVideoUrl(post)
     var download = post.fallbackVideoUrl ?? src
-    if post.hlsUrl == nil, post.fallbackVideoUrl == nil, Redgifs.id(post.url) != nil,
-       let hd = await Redgifs.shared.resolve(post.url) {
-        src = hd
-        download = hd
+    if post.hlsUrl == nil, post.fallbackVideoUrl == nil, Redgifs.id(post.url) != nil {
+        if let hd = await Redgifs.shared.resolve(post.url) {
+            src = hd
+            download = hd
+        } else {
+            // Say so, rather than leave it looking like the sound is broken (#323).
+            nav.showSnackbar("Couldn't reach RedGifs, so this is Reddit's copy, which has no sound")
+        }
     }
     nav.openVideo(src, title: post.title, downloadUrl: download, externalUrl: post.url)
 }
@@ -96,7 +111,7 @@ struct GalleryM3Carousel: View {
                     onTap: { if covered { reveal() } else { app.navigator.openGallery(images, title: title, initialIndex: $0) } },
                     label: { "Image \($0 + 1) of \(images.count)" }
                 ) { i in
-                    GalleryImageView(url: URL(string: images[i].url), placeholder: i == 0 ? placeholder : nil).zoomSource()
+                    GalleryImageView(url: URL(string: images[i].url), placeholder: i == 0 ? placeholder : nil).zoomSource(galleryKey: revealKey, page: i)
                         // Just the eye: the carousel lays every image out full size and masks
                         // the narrow ones, so a label would be cut off; the caption says it
                         // (only then: no "tap one to view" under every gallery, #256).
@@ -199,7 +214,7 @@ struct GalleryCarousel: View {
                     } label: {
                         // Gallery images are full size (often 12MP photos): RemoteImage
                         // decodes them to the slot.
-                        GalleryImageView(url: URL(string: images[i].url), placeholder: i == 0 ? placeholder : nil).zoomSource()
+                        GalleryImageView(url: URL(string: images[i].url), placeholder: i == 0 ? placeholder : nil).zoomSource(galleryKey: revealKey, page: i)
                             .overlay { if let cover, !revealed, !RevealedMedia.shared.contains(revealKey) { MediaCover(label: cover) } }
                     }
                     .buttonStyle(.plain)

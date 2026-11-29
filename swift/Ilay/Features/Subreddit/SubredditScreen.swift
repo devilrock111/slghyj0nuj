@@ -127,7 +127,7 @@ struct SubredditScreen: View {
                 if banner, case let .data(s) = vm.about, restTop > 0 {
                     // From the screen's top to the banner's foot, moving with the list; the
                     // icon over its foot is drawn here too, so the banner never covers it.
-                    BannerBackdrop(about: s, height: restTop + bannerHeight)
+                    BannerBackdrop(about: s, height: restTop + bannerHeight, folded: folded)
                         .offset(y: headerTop - restTop)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
@@ -224,6 +224,8 @@ private let iconOver: CGFloat = 26 // how much of it is over the banner's foot: 
 private struct BannerBackdrop: View {
     let about: Subreddit
     let height: CGFloat
+    /// The bar's small icon is showing: this one goes as it comes, not left over the bar (#298).
+    let folded: Bool
 
     var body: some View {
         let page = Color(FeedRowConfig.current().isCarded ? .systemGroupedBackground : .systemBackground)
@@ -235,6 +237,8 @@ private struct BannerBackdrop: View {
                 .padding(3)
                 .background(page, in: Circle())
                 .offset(x: 13, y: height - iconOver - 3)
+                .opacity(folded ? 0 : 1)
+                .animation(.easeOut(duration: 0.2), value: folded)
         }
         .frame(height: height + bannerIcon - iconOver + 3, alignment: .top)
     }
@@ -667,7 +671,7 @@ struct BannerImage: View {
     var body: some View {
         GeometryReader { geo in
             if let image {
-                let soft = geo.size.height * displayScale > image.size.height * image.scale * 1.5
+                let soft = needsWash(image: image.size, box: geo.size, upscale: geo.size.height * displayScale / (image.size.height * image.scale))
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -697,6 +701,17 @@ struct BannerImage: View {
             withAnimation(.easeOut(duration: 0.25)) { image = loaded }
         }
     }
+}
+
+/// Whether a banner shows as a soft wash with it sharp across (#294) rather than filling its
+/// box: only when filling would blow it up more than 1.5× ([upscale]) AND its shape is far
+/// from the box's. One near the box's shape fills it, status bar and all (#305): fitted,
+/// it left the wash showing under the status bar.
+func needsWash(image: CGSize, box: CGSize, upscale: CGFloat) -> Bool {
+    guard image.width > 0, image.height > 0 else { return false }
+    let fill = max(box.width / image.width, box.height / image.height)
+    let fit = min(box.width / image.width, box.height / image.height)
+    return upscale > 1.5 && fill / fit > 1.35
 }
 
 extension View {

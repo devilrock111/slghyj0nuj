@@ -106,6 +106,8 @@ final class SettingsStore {
         s.imageCacheMb = p.getInt("imageCacheMb") ?? s.imageCacheMb
         s.videoCacheMb = p.getInt("videoCacheMb") ?? s.videoCacheMb
         s.feedKeepMinutes = p.getInt("feedKeepMinutes") ?? s.feedKeepMinutes
+        s.refreshFeedOnOpen = b("refreshFeedOnOpen", s.refreshFeedOnOpen)
+        s.favoritesOnHome = b("favoritesOnHome", s.favoritesOnHome)
         s.hiddenPostDays = p.getInt("hiddenPostDays") ?? s.hiddenPostDays
         s.textScale = p.getDouble("textScale") ?? s.textScale
         s.titleTextScale = min(max(p.getDouble("titleTextScale") ?? s.titleTextScale, 0.8), 1.6)
@@ -200,7 +202,11 @@ final class SettingsStore {
     func setOfflineCache(_ v: Bool) { p.setBool("offlineCache", v); set { $0.offlineCache = v } }
     func setCheckUpdates(_ v: Bool) { p.setBool("checkUpdates", v); set { $0.checkUpdates = v } }
     func setSafariAsk(_ v: Bool) { p.setBool("safariAsk", v); set { $0.safariAsk = v }; SharedHandover.shareSafariAsk() }
-    func setAnalytics(_ v: Bool) { p.setBool("analytics", v); set { $0.analytics = v } }
+    func setAnalytics(_ v: Bool) {
+        p.setBool("analytics", v)
+        set { $0.analytics = v }
+        if !v { Analytics.clearAll() } // nothing waiting is sent, crash reports included
+    }
     func setPostsTabAll(_ v: Bool) { p.setBool("postsTabAll", v); set { $0.postsTabAll = v } }
 
     /// Turning Reddit Home off in Settings also takes the frontpage off it.
@@ -301,6 +307,8 @@ final class SettingsStore {
     func setImageCacheMb(_ v: Int) { p.setInt("imageCacheMb", v); set { $0.imageCacheMb = v } }
     func setVideoCacheMb(_ v: Int) { p.setInt("videoCacheMb", v); set { $0.videoCacheMb = v } }
     func setFeedKeepMinutes(_ v: Int) { p.setInt("feedKeepMinutes", v); set { $0.feedKeepMinutes = v } }
+    func setRefreshFeedOnOpen(_ v: Bool) { p.setBool("refreshFeedOnOpen", v); set { $0.refreshFeedOnOpen = v } }
+    func setFavoritesOnHome(_ v: Bool) { p.setBool("favoritesOnHome", v); set { $0.favoritesOnHome = v } }
     func setHiddenPostDays(_ v: Int) { p.setInt("hiddenPostDays", v); set { $0.hiddenPostDays = v } }
     func setTextScale(_ v: Double) { p.setDouble("textScale", v); set { $0.textScale = v } }
     func setAutoplayMedia(_ v: Bool) { p.setBool("autoplayMedia", v); set { $0.autoplayMedia = v } }

@@ -82,6 +82,8 @@ class SettingsStore(private val p: Prefs) {
             newPostsPill = b("newPostsPill", d.newPostsPill),
             offlineCache = b("offlineCache", d.offlineCache),
             checkUpdates = b("checkUpdates", d.checkUpdates),
+            updateCheckWeekly = b("updateCheckWeekly", d.updateCheckWeekly),
+            installUpdatesInApp = b("installUpdatesInApp", d.installUpdatesInApp),
             analytics = b("analytics", d.analytics),
             forYouFeed = b("forYouFeed", d.forYouFeed),
             postsTabAll = b("postsTabAll", d.postsTabAll),
@@ -112,6 +114,8 @@ class SettingsStore(private val p: Prefs) {
             imageCacheMb = p.getInt("imageCacheMb") ?: d.imageCacheMb,
             videoCacheMb = p.getInt("videoCacheMb") ?: d.videoCacheMb,
             feedKeepMinutes = p.getInt("feedKeepMinutes") ?: d.feedKeepMinutes,
+            refreshFeedOnOpen = b("refreshFeedOnOpen", d.refreshFeedOnOpen),
+            favoritesOnHome = b("favoritesOnHome", d.favoritesOnHome),
             hiddenPostDays = p.getInt("hiddenPostDays") ?: d.hiddenPostDays,
             textScale = p.getDouble("textScale") ?: d.textScale,
             titleTextScale = (p.getDouble("titleTextScale") ?: d.titleTextScale).coerceIn(0.8, 1.6),
@@ -208,6 +212,8 @@ class SettingsStore(private val p: Prefs) {
     fun setShowRecentlyVisited(v: Boolean) { p.setBool("showRecentlyVisited", v); set { it.copy(showRecentlyVisited = v) } }
     fun setOfflineCache(v: Boolean) { p.setBool("offlineCache", v); set { it.copy(offlineCache = v) } }
     fun setCheckUpdates(v: Boolean) { p.setBool("checkUpdates", v); set { it.copy(checkUpdates = v) } }
+    fun setUpdateCheckWeekly(v: Boolean) { p.setBool("updateCheckWeekly", v); set { it.copy(updateCheckWeekly = v) } }
+    fun setInstallUpdatesInApp(v: Boolean) { p.setBool("installUpdatesInApp", v); set { it.copy(installUpdatesInApp = v) } }
     fun setAnalytics(v: Boolean) { p.setBool("analytics", v); set { it.copy(analytics = v) } }
     fun setPostsTabAll(v: Boolean) { p.setBool("postsTabAll", v); set { it.copy(postsTabAll = v) } }
 
@@ -310,6 +316,8 @@ class SettingsStore(private val p: Prefs) {
     fun setImageCacheMb(v: Int) { p.setInt("imageCacheMb", v); set { it.copy(imageCacheMb = v) } }
     fun setVideoCacheMb(v: Int) { p.setInt("videoCacheMb", v); set { it.copy(videoCacheMb = v) } }
     fun setFeedKeepMinutes(v: Int) { p.setInt("feedKeepMinutes", v); set { it.copy(feedKeepMinutes = v) } }
+    fun setRefreshFeedOnOpen(v: Boolean) { p.setBool("refreshFeedOnOpen", v); set { it.copy(refreshFeedOnOpen = v) } }
+    fun setFavoritesOnHome(v: Boolean) { p.setBool("favoritesOnHome", v); set { it.copy(favoritesOnHome = v) } }
     fun setHiddenPostDays(v: Int) { p.setInt("hiddenPostDays", v); set { it.copy(hiddenPostDays = v) } }
     fun setTextScale(v: Double) { p.setDouble("textScale", v); set { it.copy(textScale = v) } }
     fun setTitleTextScale(v: Double) { p.setDouble("titleTextScale", v); set { it.copy(titleTextScale = v) } }

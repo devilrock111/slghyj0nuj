@@ -1,5 +1,16 @@
 package com.bennybar.luli_for_reddit.feature.post
 
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.rounded.Add
+import com.bennybar.luli_for_reddit.feature.feed.JOIN
+import com.bennybar.luli_for_reddit.feature.feed.PosterBadge
+import androidx.compose.foundation.layout.offset
 import com.bennybar.luli_for_reddit.ui.theme.corner
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -45,6 +56,9 @@ import com.bennybar.luli_for_reddit.ui.RefreshBox
 import com.bennybar.luli_for_reddit.ui.Loading
 import com.bennybar.luli_for_reddit.model.UserFlair
 import com.bennybar.luli_for_reddit.feature.media.GalleryM3Carousel
+import com.bennybar.luli_for_reddit.feature.media.MediaSources
+import com.bennybar.luli_for_reddit.feature.media.mediaSource
+import com.bennybar.luli_for_reddit.feature.media.previewAspect
 import androidx.compose.foundation.layout.widthIn
 import com.bennybar.luli_for_reddit.feature.feed.ReminderLine
 import com.bennybar.luli_for_reddit.feature.reminders.PostReminders
@@ -213,6 +227,8 @@ import com.bennybar.luli_for_reddit.feature.markdown.IconTooltip
 import com.bennybar.luli_for_reddit.feature.markdown.RedditMarkdown
 import com.bennybar.luli_for_reddit.feature.media.GalleryCarousel
 import com.bennybar.luli_for_reddit.feature.media.NsfwBlur
+import com.bennybar.luli_for_reddit.feature.media.InlineVideo
+import com.bennybar.luli_for_reddit.feature.media.autoplayNow
 import com.bennybar.luli_for_reddit.model.Comment
 import com.bennybar.luli_for_reddit.model.Post
 import com.bennybar.luli_for_reddit.model.Flair
@@ -362,6 +378,11 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
         return true
     }
 
+    // The previous top-level comment; from the first one, the post itself (#322).
+    fun prevTopLevel() {
+        if (!jumpNext(backwards = true) { it.depth == 0 }) scope.launch { listState.animateScrollToItem(0) }
+    }
+
     // Settings → Volume keys move between comments: while this thread is the
     // screen on top, the activity hands volume presses here.
     val latestJump = rememberUpdatedState<(Boolean) -> Boolean> { up -> jumpNext(backwards = up) { it.depth == 0 } }
@@ -411,8 +432,11 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
         topBar = {
             TopAppBar(
                 title = {
+                    // Its name opens the community, as on a card (#322).
+                    val community = thread?.post?.subreddit ?: subreddit.takeIf { it != "_" }
                     Text(
                         thread?.post?.subredditPrefixed?.let { subredditName(it) } ?: if (subreddit == "_") "Post" else subredditName(subreddit),
+                        modifier = if (community.isNullOrEmpty()) Modifier else Modifier.clickable { nav.openSubreddit(community) },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -475,8 +499,9 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                     onNext = { jumpNext { it.depth == 0 } },
                     onPrev = {
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        jumpNext(backwards = true) { it.depth == 0 }
+                        prevTopLevel()
                     },
+                    onPrevTop = ::prevTopLevel,
                     expanded = fab.expanded,
                 ) }
             }
@@ -829,7 +854,7 @@ private class ThreadActions(val vm: CommentsViewModel?, val nav: AppNavigator, v
     }
 
     fun report(c: Comment) {
-        scope.launch { showReportDialog(c.fullname) }
+        scope.launch { showReportDialog(c.fullname, c.subreddit) }
     }
 
     fun mod(c: Comment, doneMsg: String, action: suspend (com.bennybar.luli_for_reddit.data.RedditRepository) -> Unit) {
@@ -1138,6 +1163,7 @@ private fun ThreadToolbar(
     onAsk: (() -> Unit)?,
     onNext: () -> Unit,
     onPrev: () -> Unit,
+    onPrevTop: () -> Unit,
     expanded: Boolean,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1186,6 +1212,8 @@ private fun ThreadToolbar(
             onSummarize?.let { btn(Icons.Rounded.AutoAwesome, "Summarize thread", onClick = it) }
             onAsk?.let { btn(Icons.Rounded.Forum, "Ask about this thread", onClick = it) }
             if (hasComments) {
+                // Its partner (#322): the previous top-level comment, or from the first, the post.
+                btn(Icons.Rounded.KeyboardArrowUp, "Previous top-level comment", onClick = onPrevTop)
                 // The main action: a filled accent circle. Tap for next
                 // top-level comment, long-press for previous.
                 Box(
@@ -1389,14 +1417,20 @@ private fun CalmPostHeader(
 
     Column(Modifier.fillMaxWidth().then(glow).padding(start = 20.dp, top = 4.dp, end = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LetterAvatar(
-                p.subreddit,
-                size = 40.dp,
-                container = cs.secondaryContainer,
-                content = cs.onSecondaryContainer,
-                imageUrl = about?.iconUrl,
-                modifier = Modifier.clickable { nav.openSubreddit(p.subreddit) },
-            )
+            Box {
+                LetterAvatar(
+                    p.subreddit,
+                    size = 40.dp,
+                    container = cs.secondaryContainer,
+                    content = cs.onSecondaryContainer,
+                    imageUrl = about?.iconUrl,
+                    modifier = Modifier.clickable { nav.openSubreddit(p.subreddit) },
+                )
+                // The poster's picture on the community's, as on the cards (#306).
+                if (app.settings.value.postAvatars) {
+                    PosterBadge(p, 18.dp, cs.surface, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
+                }
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1424,27 +1458,28 @@ private fun CalmPostHeader(
             }
             if (signedIn && joined != null) {
                 Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(cs.secondaryContainer)
-                        .clickable {
-                            val next = !joined
-                            joinedOverride = next
-                            app.scope.launch {
-                                try {
-                                    app.repository.setSubscribed(p.subreddit, next)
-                                } catch (e: Exception) {
-                                    joinedOverride = !next
-                                    nav.showActionError(if (next) "join" else "leave", e)
-                                }
+                // + to join, ✓ to leave, as on the community page (#277, #306).
+                val label = subredditName(p.subredditPrefixed.ifEmpty { "r/${p.subreddit}" })
+                FilledTonalIconToggleButton(
+                    checked = joined,
+                    onCheckedChange = { next ->
+                        joinedOverride = next
+                        app.scope.launch {
+                            try {
+                                app.repository.setSubscribed(p.subreddit, next)
+                            } catch (e: Exception) {
+                                joinedOverride = !next
+                                nav.showActionError(if (next) "join" else "leave", e)
                             }
                         }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
+                    },
+                    modifier = Modifier.size(JOIN).semantics { contentDescription = if (joined) "Leave $label" else "Join $label" },
                 ) {
-                    Text(if (joined) "Joined" else "Join", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = cs.onSecondaryContainer)
+                    AnimatedContent(
+                        joined,
+                        transitionSpec = { (scaleIn(initialScale = 0.5f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.5f) + fadeOut()) },
+                        label = "join",
+                    ) { j -> Icon(if (j) Icons.Rounded.Check else Icons.Rounded.Add, null) }
                 }
             }
         }
@@ -1511,14 +1546,19 @@ private fun CalmPostHeader(
 
 private fun openMedia(p: Post, nav: AppNavigator) {
     when (p.type) {
-        PostType.IMAGE -> nav.openImage(p.previewUrl ?: p.url, p.title)
+        // It grows out of the picture at the top of the post (#319).
+        PostType.IMAGE -> nav.openImage(p.previewUrl ?: p.url, p.title, thumb = p.previewUrl ?: p.url, source = p.id, aspect = previewAspect(p))
+        // A GIF and a video grow out of theirs too (#326).
         PostType.GIF -> if (p.gifMp4Url != null) {
-            nav.openVideo(p.gifMp4Url, p.title, downloadUrl = p.gifMp4Url, externalUrl = p.url, gif = true)
+            nav.openVideo(
+                p.gifMp4Url, p.title, downloadUrl = p.gifMp4Url, externalUrl = p.url, gif = true,
+                source = p.id, aspect = previewAspect(p), thumb = p.previewUrl ?: p.url,
+            )
         } else {
-            nav.openImage(p.url, p.title)
+            nav.openImage(p.url, p.title, source = p.id, aspect = previewAspect(p))
         }
-        PostType.GALLERY -> nav.openGallery(p.gallery, p.title)
-        PostType.VIDEO -> nav.openPostVideo(p)
+        PostType.GALLERY -> nav.openGallery(p.gallery, p.title, source = p.id)
+        PostType.VIDEO -> nav.openPostVideo(p, thumb = p.previewUrl)
         // A link to a Reddit post (e.g. a crosspost whose original didn't load) opens in Ilay.
         // A share link (Post.shareLink) whose original didn't load is resolved on tap.
         PostType.LINK -> if (p.shareLink) nav.openLink(p.url) else redditPostRoute(p.url)?.let(nav::push) ?: nav.openInBrowser(p.url)
@@ -1579,11 +1619,21 @@ private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.un
     val w = p.previewWidth
     val h = p.previewHeight
     val aspect = if (w != null && h != null && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2f) else 16f / 9f
+    // A GIF moves here as in the feed, through Reddit's mp4 of it, instead of one still frame (#323).
+    val gifClip = p.gifMp4Url
+    if (p.type == PostType.GIF && gifClip != null && !blur && autoplayNow(blurNsfw)) {
+        // The full-screen player grows out of it and back (#326).
+        BoxWithConstraints(Modifier.padding(bottom = 12.dp).fillMaxWidth().mediaSource(p.id, shape).clip(shape)) {
+            InlineVideo(gifClip, height = maxWidth / aspect, onTap = { openMedia(p, nav) }, poster = url, silent = true)
+        }
+        return
+    }
     NsfwBlur(blur, Modifier.padding(bottom = 12.dp), blurredImageUrl = p.blurredPreviewUrl, revealKey = p.id, label = label, shape = shape) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
+                .mediaSource(p.id, shape)
                 .clip(shape)
                 .background(cs.surfaceContainerHighest)
                 .clickable { openMedia(p, nav) },
@@ -2445,11 +2495,19 @@ private fun CommentMedia(body: String, extra: List<android.net.Uri>, nav: AppNav
     Column(Modifier.padding(top = 8.dp)) {
         for (uri in links) {
             val video = isVideoUrl(uri)
+            // The picture's own width / height, once in: it's cropped here (#319).
+            var aspect by remember(uri) { mutableFloatStateOf(0f) }
             Box(
                 Modifier
                     .padding(bottom = 8.dp)
                     .fillMaxWidth()
                     .heightIn(max = 260.dp)
+                    // A picture opens full screen growing out of here (#319); not a video's or GIF's.
+                    .mediaSource(
+                        MediaSources.urlKey(uri.toString()).takeIf { !video && !isGifUrl(uri) },
+                        RoundedCornerShape(12.dp),
+                        aspect = aspect,
+                    )
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { nav.openLink(uri.toString()) },
                 contentAlignment = Alignment.Center,
@@ -2470,7 +2528,12 @@ private fun CommentMedia(body: String, extra: List<android.net.Uri>, nav: AppNav
                             model = uri.toString(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            onSuccess = { loaded = true; pauseWhileScrolling(it) },
+                            onSuccess = {
+                                loaded = true
+                                pauseWhileScrolling(it)
+                                val s = it.painter.intrinsicSize
+                                if (s.width > 0f && s.height > 0f) aspect = s.width / s.height
+                            },
                             onError = { failed = true },
                             // A 120dp placeholder only while loading; then the image's own height (max 260).
                             modifier = Modifier

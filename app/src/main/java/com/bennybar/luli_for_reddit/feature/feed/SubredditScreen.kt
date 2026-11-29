@@ -1,5 +1,7 @@
 package com.bennybar.luli_for_reddit.feature.feed
 
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -52,6 +54,7 @@ import com.bennybar.luli_for_reddit.nav.searchMorphSource
 import com.bennybar.luli_for_reddit.nav.searchMorphSourceText
 import com.bennybar.luli_for_reddit.feature.home.SideBarButton
 import com.bennybar.luli_for_reddit.feature.home.LocalSideBar
+import com.bennybar.luli_for_reddit.feature.home.LocalTabShown
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.lerp
@@ -65,7 +68,7 @@ import com.bennybar.luli_for_reddit.feature.media.opensPicture
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -292,6 +295,7 @@ fun SubredditScreen(name: String) {
                     }
                 },
                 floatingChipsY = if (!settings.floatingChips) null else bar::chipsY,
+                onFloatingChipsHeight = { bar.chipsHeight = it },
             )
             // Above the floating button, in the theme's inverse colours (#277).
             AnimatedVisibility(
@@ -421,6 +425,7 @@ private val BIG_PICTURE = 112.dp
  * with the name under it, both sliding into the bar the same way. [trailing] is the + / ✓
  * by the name (enabled while it shows); [onName] puts a ▾ after the name (your accounts).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun BannerHeaderBar(
     state: CollapsingTitle,
@@ -437,7 +442,9 @@ internal fun BannerHeaderBar(
     val cs = MaterialTheme.colorScheme
     val p = state.progress
     val centered = band == null
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // The status bar's height even while a media viewer hides it: the header mustn't move
+    // under the viewer, or a picture closing back into it lands in the wrong place (#318).
+    val top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     // A light banner gets dark icons, on it and in the status bar (#268); a picture's
     // lightness is known once it's loaded, the band's until then.
     var imageLight by remember(bannerUrl) { mutableStateOf<Boolean?>(null) }
@@ -447,16 +454,19 @@ internal fun BannerHeaderBar(
     // with the banner itself sharp across it at its own shape, as the website shows it (#294).
     var soft by remember(bannerUrl) { mutableStateOf(false) }
     val light = imageLight ?: ((band ?: cs.surface).luminance() > 0.5f)
-    BannerStatusBar(light = light, shown = { state.progress < 0.5f })
+    // The banner's icons until the banner has slid out from under the status bar (#298).
+    val bannerLeaves = if (centered) 0.5f else BANNER / (BANNER + top.value)
+    BannerStatusBar(light = light, shown = { state.progress < bannerLeaves })
     val onBanner = if (centered) cs.onSurface else androidx.compose.ui.graphics.lerp(if (light) Color.Black.copy(alpha = 0.87f) else Color.White, cs.onSurface, p)
     // Where the name and picture end up: after ← (or ☰), or at the start with neither.
     val barX = if (leading != null) 58.dp else 16.dp
     // The name's way from under the banner's foot (or the big picture) into the bar; the banner moves with it.
     val openNameTop = if (centered) bannerBarHeight(top) + BIG_PICTURE + 10.dp else top + BANNER.dp + NAME_GAP
     val nameTop = lerp(openNameTop, top + BAR_ROW_TOP + 10.dp, p)
-    val bannerShift = (BANNER.dp + NAME_GAP - BAR_ROW_TOP - 10.dp) * p
-    // Gone, not covered, once folded: a covered banner left a line under the status bar (#268).
-    val bannerAlpha = 1f - (p * 1.2f).coerceAtMost(1f)
+    // All of it out past the screen's top once folded, sharp all the way: a fading banner
+    // left a smear under the status bar (#298), a covered one a line (#268). It goes a little
+    // faster than the name, so the name still never runs over it.
+    val bannerShift = (top + BANNER.dp) * p
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val bannerPx = with(density) { (top + BANNER.dp).roundToPx() }
@@ -471,12 +481,12 @@ internal fun BannerHeaderBar(
     ) {
         val width = maxWidth
         val boxW = with(density) { width.roundToPx() }
-        if (band != null && bannerAlpha > 0f) {
+        if (band != null && p < 1f) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(top + BANNER.dp)
-                    .graphicsLayer { translationY = -bannerShift.toPx(); alpha = bannerAlpha }
+                    .graphicsLayer { translationY = -bannerShift.toPx() }
                     .background(band),
             ) {
                 if (request != null) {
@@ -486,7 +496,7 @@ internal fun BannerHeaderBar(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().then(if (soft) Modifier.blur(30.dp) else Modifier),
                         onSuccess = { s ->
-                            soft = bannerPx > s.result.image.height * 1.5f
+                            soft = needsWash(s.result.image.width, s.result.image.height, boxW, bannerPx)
                             scope.launch { imageLight = isLight(s.result.image.toBitmap(), boxW, bannerPx, barPx / bannerPx) }
                         },
                     )
@@ -516,7 +526,7 @@ internal fun BannerHeaderBar(
                             val path = Path().apply { shapes.forEach { addRoundRect(RoundRect(it, CornerRadius(it.height / 2))) } }
                             clipPath(path) { this@drawWithContent.drawContent() }
                         }
-                        .graphicsLayer { translationY = -bannerShift.toPx(); alpha = bannerAlpha },
+                        .graphicsLayer { translationY = -bannerShift.toPx() },
                 ) {
                     AsyncImage(
                         model = request,
@@ -528,20 +538,37 @@ internal fun BannerHeaderBar(
             }
         }
         // The picture and name, from over the banner's foot (or big and centred) into the bar after ←.
-        val iconSize = lerp(if (centered) BIG_PICTURE else ICON, 30.dp, p)
-        val iconX = lerp(if (centered) (width - BIG_PICTURE) / 2 else 16.dp, barX, p)
+        // Big and centred, the picture is in the bar by 60% of the way, so the name coming up
+        // from under it never runs over it (#298).
+        val pp = if (centered) (p / 0.6f).coerceAtMost(1f) else p
+        val openSize = if (centered) BIG_PICTURE else ICON
+        val iconSize = lerp(openSize, 30.dp, pp)
+        val iconX = lerp(if (centered) (width - BIG_PICTURE) / 2 else 16.dp, barX, pp)
         // About a third of it over the banner's foot (#277), the rest beside the name.
-        val iconY = lerp(if (centered) bannerBarHeight(top) else top + BANNER.dp - ICON_OVER, top + BAR_ROW_TOP + 9.dp, p)
+        val iconY = lerp(if (centered) bannerBarHeight(top) else top + BANNER.dp - ICON_OVER, top + BAR_ROW_TOP + 9.dp, pp)
         // The ring is a disc behind the icon, not a border over it: a border let the
         // picture's edge show around it (#268). None without a banner to set it off.
-        val ring = if (centered) 0.dp else lerp(3.dp, 0.dp, p)
+        val ring = if (centered) 0.dp else lerp(3.dp, 0.dp, pp)
         Box(
             Modifier
                 .offset(iconX - ring, iconY - ring)
                 .size(iconSize + ring * 2)
                 .background(cs.surface, CircleShape)
                 .padding(ring),
-        ) { picture(iconSize) }
+        ) {
+            // Drawn at its open size and scaled: a picture asked for at each frame's size
+            // reloaded as it moved, its plain colour showing until it came (#298).
+            Box(
+                Modifier
+                    .wrapContentSize(Alignment.TopStart, unbounded = true)
+                    .graphicsLayer {
+                        val k = iconSize / openSize
+                        scaleX = k
+                        scaleY = k
+                        transformOrigin = TransformOrigin(0f, 0f)
+                    },
+            ) { picture(openSize) }
+        }
         // Centred under the big picture, it slides to the start; beside the picture over a banner.
         val nameStart = lerp(if (centered) 16.dp else 16.dp + ICON + 12.dp, barX + 40.dp, p)
         // Clear of the + / ✓ button open, of the bar's buttons once in the bar.
@@ -591,9 +618,10 @@ internal fun BannerHeaderBar(
             }
         }
         // The bar's row, over the banner: blurred, lightly tinted circles keep the buttons readable on any picture.
+        // Without a banner they're plain buttons, as on every other page (#307).
         CompositionLocalProvider(LocalContentColor provides onBanner) {
             Row(Modifier.padding(start = 4.dp, top = top + BAR_ROW_TOP, end = 4.dp).height(48.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val tint = if (centered) cs.surfaceContainerHigh.copy(alpha = 1f - p)
+                val tint = if (centered) Color.Transparent
                 else (if (light) Color.White.copy(alpha = 0.3f) else Color.Black.copy(alpha = 0.25f)).let { it.copy(alpha = it.alpha * (1f - p)) }
                 fun back(i: Int) = Modifier
                     .onGloballyPositioned { c -> root?.takeIf { it.isAttached }?.let { r -> holes[i] = r.localBoundingBoxOf(c) } }
@@ -604,6 +632,19 @@ internal fun BannerHeaderBar(
             }
         }
     }
+}
+
+/**
+ * Whether a [w]×[h] banner shows as a soft wash with the picture sharp across it (#294)
+ * rather than filling its [boxW]×[boxH] box: only when filling would blow it up more than
+ * 1.5× AND its shape is far from the box's. One near the box's shape fills it, status bar
+ * and all, as a community's does (#305): fitted, it left the wash showing under the status bar.
+ */
+internal fun needsWash(w: Int, h: Int, boxW: Int, boxH: Int): Boolean {
+    if (w <= 0 || h <= 0) return false
+    val fill = maxOf(boxW.toFloat() / w, boxH.toFloat() / h)
+    val fit = minOf(boxW.toFloat() / w, boxH.toFloat() / h)
+    return boxH > h * 1.5f && fill / fit > 1.35f
 }
 
 /**
@@ -625,7 +666,8 @@ internal fun BannerStatusBar(light: Boolean, shown: () -> Boolean) {
     // Only while this page is the one showing: a page under another, or leaving, lets go.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val resumed by lifecycle.currentStateFlow.collectAsState()
-    val active = resumed.isAtLeast(Lifecycle.State.RESUMED)
+    // Its home tab showing, too: a tab left for another stays resumed (#328).
+    val active = resumed.isAtLeast(Lifecycle.State.RESUMED) && LocalTabShown.current
     val owner = remember { Any() }
     LaunchedEffect(open, light, active, theme) {
         if (controller == null) return@LaunchedEffect

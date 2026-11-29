@@ -312,7 +312,7 @@ struct Settings: Equatable, Sendable {
     var offlineCache = true
     var checkUpdates = true
     var safariAsk = false // the Safari extension asks: Ilay or the Reddit app
-    var analytics = true // anonymous usage stats (Aptabase)
+    var analytics = true // anonymous usage stats and crash reports (our Countly server)
     var forYouFeed = false // frontpage uses the "For You" feed
     var postsTabAll = false // the Posts tab shows r/all instead of the frontpage, which Explore's All button opens then
     var blendHome = false // with forYouFeed + Reddit Home allowed: "Blend (Beta)", For You ranking over your Reddit Home too
@@ -344,6 +344,8 @@ struct Settings: Equatable, Sendable {
     var imageCacheMb = 512 // image disk cache; applies on the next start
     var videoCacheMb = 200 // played-video cache; applies on the next start
     var feedKeepMinutes = 30 // how long the frontpage keeps its posts before returning to it reloads
+    var favoritesOnHome = false // Home: a row of your favorite communities and custom feeds under the chips; one shows here (#311)
+    var refreshFeedOnOpen = false // back in the app after a minute or more, Home / For You load new posts whatever the keep time (#312)
     var hiddenPostDays = 7 // how long Ilay keeps posts you hid out of every feed (Reddit hides them too)
     var textScale = 1.0 // global text size multiplier (0.8–1.4)
     // #234: on top of textScale, for post titles, post text (feed previews and the post's

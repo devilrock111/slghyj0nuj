@@ -285,7 +285,9 @@ data class Settings(
     val showRecentlyVisited: Boolean = true, // Explore and the side bar list the subreddits you opened last
     val offlineCache: Boolean = true,
     val checkUpdates: Boolean = true,
-    val analytics: Boolean = true, // anonymous usage stats (Aptabase)
+    val updateCheckWeekly: Boolean = false, // the launch check runs at most once a week (#303)
+    val installUpdatesInApp: Boolean = true, // Update downloads the APK and opens Android's installer; off: the browser downloads it
+    val analytics: Boolean = true, // anonymous usage stats and crash reports (our Countly server)
     val forYouFeed: Boolean = false, // frontpage uses the "For You" feed
     val postsTabAll: Boolean = false, // the Posts tab shows r/all instead of the frontpage, which Explore's All button opens then
     val blendHome: Boolean = false, // with forYouFeed + Reddit Home allowed: "Blend (Beta)", For You ranking over your Reddit Home too
@@ -317,6 +319,8 @@ data class Settings(
     val imageCacheMb: Int = 512, // image disk cache (Coil); applies on the next start
     val videoCacheMb: Int = 200, // played-video cache (Media3); applies on the next start
     val feedKeepMinutes: Int = 30, // how long the frontpage keeps its posts before returning to it reloads
+    val favoritesOnHome: Boolean = false, // Home: a row of your favorite communities and custom feeds under the chips; one shows here (#311)
+    val refreshFeedOnOpen: Boolean = false, // back in the app after a minute or more, Home / For You load new posts whatever the keep time (#312)
     val hiddenPostDays: Int = 7, // how long Ilay keeps posts you hid out of every feed (Reddit hides them too)
     val textScale: Double = 1.0, // global text size multiplier (0.8–1.4)
     // #234: on top of textScale, for post titles, post text (feed previews and the post's

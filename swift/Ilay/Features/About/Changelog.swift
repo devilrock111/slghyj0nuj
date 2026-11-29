@@ -12,6 +12,38 @@ struct Release: Identifiable {
 /// 2.0 (the native app, with Reddit Home). Add the new release at the top
 /// with every release.
 let CHANGELOG = [
+    Release(version: "2.0.127", date: "Nov 29, 2026", highlights: [
+        "A GIF playing on the post page now grows into the player and shrinks back on close (#326)",
+        "Report: the community's own rules are listed above Reddit's, so the report goes to its mods (#325)",
+        "Profile and user pages: on tabs without a sort, the sort button leaves and the tabs widen into the space (#327)",
+    ]),
+    Release(version: "2.0.126", date: "Nov 29, 2026", highlights: [
+        "Galleries shrink back into the image you swiped to when you close them (#319)",
+        "Profile and user pages: the sort button keeps its place on every tab, so the tabs no longer jump (#324)",
+    ]),
+    Release(version: "2.0.125", date: "Nov 29, 2026", highlights: [
+        "Your profile's and users' Comments tab: connected rows with the community and author pictures, swipe to upvote or downvote (#321); comment post titles show emoji instead of HTML codes",
+        "Threads: an ↑ arrow beside ↓ goes to the previous comment and then to the post; tapping the community name at the top opens it (#322)",
+        "GIFs that stayed on one frame now play in the feed and on the post page (#323)",
+        "Redgifs in full screen: the sound no longer gets switched off by the silent switch, and a failed lookup is retried instead of quietly playing Reddit's silent copy (#323)",
+        "Closing a community or profile picture: the header no longer shifts, so the picture shrinks back into its circle (#318)",
+        "Anonymous usage stats and crash reports now go to Ilay's own server instead of Aptabase: no account, names or content, country only; turn it off in Settings › About",
+    ]),
+    Release(version: "2.0.124", date: "Nov 28, 2026", highlights: [
+        "Inbox redesign: rows grouped by day with the subreddit's and the replier's pictures; Messages shows one row per person with a count of new ones, and opening a person shows all your messages with them in one chat (#315)",
+        "Favorites on Home: Settings › Feed › Favorites on Home adds a row of your favorite custom feeds and communities under Home's chips; tap one to show it right there, tap your feed (or Back) to return (#311)",
+        "Long-press Ilay's icon: Home and the 3 communities you open most (#317)",
+        "A reply that's just a GIF or a picture shows a GIF or Image icon in the inbox instead of its link (#313), and inbox titles show emoji instead of HTML codes",
+        "Settings › Feed › Refresh feed on open: coming back to Ilay after a minute or more loads new posts (#312)",
+        "Redgifs clips in the feed play with sound (#310)",
+        "AI translation and summaries wait and retry when the service says too many requests, and cope with odd replies, so one comment no longer fails a whole thread (#308)",
+        "Profile search: tighter user tag, no \"From\", follows \"r/ and u/ before names\" (#314)",
+        "Inside a post: the poster's picture (with that setting on) and the round join button (#306); custom avatars get a solid background (#316)",
+        "Profile banner fills the space under the status bar (#305)",
+    ]),
+    Release(version: "2.0.123", date: "Nov 27, 2026", highlights: [
+        "User pages and community pages: the big picture fades out as the bar's small one comes in, instead of staying over the bar (#298)",
+    ]),
     Release(version: "2.0.122", date: "Nov 27, 2026", highlights: [
         "User pages and your Profile tab fold exactly like a community page: the picture and name slide into the top bar, the round buttons keep their blur, and the banner no longer lingers under the status bar (#298)",
         "A low-resolution banner no longer shows a blurry line where it meets the page",

@@ -264,7 +264,12 @@ struct SettingsCatalog {
             "Keep feed for", "Home / For You, then a new feed (pull down to refresh anytime)", value: s.feedKeepMinutes,
             options: [10, 30, 60, 180].map { PickOption(value: $0, label: keepLabel($0)) }, set: ctrl.setFeedKeepMinutes
         )
+        b.toggle(
+            "Refresh feed on open", "Home / For You: coming back to Ilay after a minute or more loads new posts, however long the feed is kept",
+            s.refreshFeedOnOpen, set: ctrl.setRefreshFeedOnOpen
+        )
         b.toggle("\"New posts\" button", "Back on a feed that has newer posts, offer them with a button at the top. Off: pull down to refresh instead", s.newPostsPill, set: ctrl.setNewPostsPill)
+        b.toggle("Favorites on Home", "Your favorite communities and custom feeds as a row of chips on Home: tap one to show it there", s.favoritesOnHome, set: ctrl.setFavoritesOnHome)
         b.toggle("Hide read posts", "Skip posts you've already read when your front page, For You and custom feeds load or refresh", s.hideReadPosts, set: ctrl.setHideReadPosts)
         if s.hideReadPosts {
             b.toggle("Also in subreddits", "Hide read posts when browsing a single subreddit too", s.hideReadInSubreddits, set: ctrl.setHideReadInSubreddits)
@@ -845,7 +850,7 @@ struct SettingsCatalog {
         b.link("What's new", "Ilay \(RedditConstants.appVersion) · what changed in each release", .whatsNew)
         b.toggle("Check for updates", "Check GitHub releases on launch", s.checkUpdates, set: ctrl.setCheckUpdates)
         b.tile("Check now") { Task { await checkUpdatesNow() } }
-        b.toggle("Send anonymous usage stats", "App starts, which feed you use, whether Reddit Home loads. Never your account or what you read", s.analytics, set: ctrl.setAnalytics)
+        b.toggle("Send anonymous usage stats and crash reports", "Screens used, load times, errors and crashes, to Ilay's own server. Never your account or what you read", s.analytics, set: ctrl.setAnalytics)
         b.info("Open reddit links in Ilay", "Use Share on a reddit link in another app and pick Ilay: it opens the link, or summarizes a post. In Safari, turn on the Ilay extension (Settings → Apps → Safari → Extensions) and allow it on all websites: Reddit links then open here.")
         b.toggle("Safari extension: ask which app", "On a Reddit link, choose Ilay or the Reddit app each time", s.safariAsk, set: ctrl.setSafariAsk)
         b.tile("r/\(ilaySubreddit)", "Ilay's subreddit: news, help and ideas. Tap to join") {

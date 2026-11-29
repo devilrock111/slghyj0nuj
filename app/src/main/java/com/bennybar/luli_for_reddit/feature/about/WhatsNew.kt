@@ -47,6 +47,58 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.127", "Nov 29, 2026",
+        listOf(
+            "Videos and GIFs open from where they are too: they grow out of their card or the post into the player and shrink back on close (#326)",
+            "Opening a picture or video no longer scrolls the page behind it up (#329)",
+            "Report: the community's own rules are listed above Reddit's, so the report goes to its mods (#325)",
+            "Switching from your profile to Home no longer leaves the status bar in the header's colours (#328)",
+            "Profile and user pages: on tabs without a sort, its space closes smoothly and the tabs get the room (#327)",
+        ),
+    ),
+    Release(
+        "2.0.126", "Nov 29, 2026",
+        listOf(
+            "Pictures and galleries open from where they are: tap one in the feed, on a post or in a comment and it grows out of its spot into the viewer, then shrinks back into it when you close it, even into another gallery image you swiped to (#319)",
+            "Profile and user pages: the tabs stay put when you switch, and the sort is a round icon button with a fixed place (#324)",
+        ),
+    ),
+    Release(
+        "2.0.125", "Nov 29, 2026",
+        listOf(
+            "Your profile's and users' Comments tab: connected rows with the community and author pictures, swipe to upvote or downvote (#321); comment post titles show emoji instead of HTML codes",
+            "Threads: an ↑ arrow beside ↓ goes to the previous comment and then to the post; tapping the community name at the top opens it (#322)",
+            "The top bar and the filter chips hide and come back together, Favorites row included (#320)",
+            "GIFs that stayed on one frame now play in the feed and on the post page (#323)",
+            "Redgifs in full screen: a failed lookup is retried and Ilay tells you if it can't reach Redgifs, instead of playing Reddit's silent copy (#323)",
+            "Closing a community or profile picture: the header no longer shifts, so the picture shrinks back into its circle (#318)",
+            "Anonymous usage stats and crash reports now go to Ilay's own server instead of Aptabase: no account, names or content, country only; turn it off in Settings › About",
+        ),
+    ),
+    Release(
+        "2.0.124", "Nov 28, 2026",
+        listOf(
+            "Inbox redesign: rows grouped by day with the subreddit's and the replier's pictures; Messages shows one row per person with a count of new ones, and opening a person shows all your messages with them in one chat (#315)",
+            "Favorites on Home: Settings › Feed › Favorites on Home adds a row of your favorite custom feeds and communities under Home's chips; tap one to show it right there, tap your feed (or Back) to return (#311)",
+            "Long-press Ilay's icon: Home and the 3 communities you open most (#317)",
+            "A reply that's just a GIF or a picture shows a GIF or Image icon in the inbox instead of its link (#313), and inbox titles show emoji instead of HTML codes",
+            "Settings › Feed › Refresh feed on open: coming back to Ilay after a minute or more loads new posts (#312)",
+            "Redgifs clips in the feed play with sound (#310)",
+            "AI translation and summaries wait and retry when the service says too many requests, and cope with odd replies, so one comment no longer fails a whole thread (#308)",
+            "Profile banner fills the space under the status bar (#305); plain buttons when there's no banner (#307)",
+            "Profile search: tighter user tag, no \"From\", follows \"r/ and u/ before names\" (#314)",
+            "Inside a post: the poster's picture (with that setting on) and the round join button (#306); custom avatars get a solid background (#316)",
+        ),
+    ),
+    Release(
+        "2.0.123", "Nov 27, 2026",
+        listOf(
+            "Updates install inside the app: Update downloads the release for your phone and Android asks to install it. The first time, Android asks you to allow Ilay to install apps. Settings › About › Install updates in the app; off: download it in your browser as before",
+            "Settings › About › Once a week at most: the update check at launch runs no more than once every 7 days (#303)",
+            "User pages, your Profile tab and community pages: the banner scrolls away sharp instead of leaving a smear under the status bar, the picture no longer flashes a plain circle as it slides into the bar, and a big centred picture reaches the bar before the name (#298)",
+        ),
+    ),
+    Release(
         "2.0.122", "Nov 27, 2026",
         listOf(
             "User pages and your Profile tab fold exactly like a community page: the picture and name slide into the top bar, the round buttons keep their blur, and the banner no longer lingers under the status bar (#298)",

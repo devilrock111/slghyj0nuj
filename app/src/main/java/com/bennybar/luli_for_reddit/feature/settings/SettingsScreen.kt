@@ -1,10 +1,14 @@
 package com.bennybar.luli_for_reddit.feature.settings
 
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import com.bennybar.luli_for_reddit.feature.about.UpdateNoticeText
+import com.bennybar.luli_for_reddit.feature.about.getUpdate
+import com.bennybar.luli_for_reddit.feature.about.updateButtonLabel
 import com.bennybar.luli_for_reddit.feature.inbox.InboxNotifications
 import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.Palette
@@ -517,8 +521,16 @@ fun SettingsList(
                 ?.let(ctrl::setFeedKeepMinutes)
         })
         switch(
+            "Refresh feed on open", "Home / For You: coming back to Ilay after a minute or more loads new posts, however long the feed is kept",
+            Icons.Rounded.Refresh, s.refreshFeedOnOpen, ctrl::setRefreshFeedOnOpen,
+        )
+        switch(
             "\"New posts\" button", "Back on a feed that has newer posts, offer them with a button at the top. Off: pull down to refresh instead",
             Icons.Rounded.ArrowUpward, s.newPostsPill, ctrl::setNewPostsPill,
+        )
+        switch(
+            "Favorites on Home", "Your favorite communities and custom feeds as a row of chips on Home: tap one to show it there",
+            Icons.Rounded.Star, s.favoritesOnHome, ctrl::setFavoritesOnHome,
         )
         divider("feed")
 
@@ -1406,10 +1418,14 @@ fun SettingsList(
         section("About")
         tile("What's new", "Ilay ${BuildConfig.VERSION_NAME} · what changed in each release", Icons.Rounded.NewReleases) { nav.push(Route.WhatsNew) }
         switch("Check for updates", "Check GitHub releases on launch", Icons.Rounded.SystemUpdate, s.checkUpdates, ctrl::setCheckUpdates)
+        if (s.checkUpdates) {
+            switch("Once a week at most", "Check on launch no more than once every 7 days", Icons.Rounded.SystemUpdate, s.updateCheckWeekly, ctrl::setUpdateCheckWeekly)
+        }
+        switch("Install updates in the app", "Ilay downloads the update and Android installs it; off: download it in your browser", Icons.Rounded.SystemUpdate, s.installUpdatesInApp, ctrl::setInstallUpdatesInApp)
         tile("Check now", icon = Icons.Rounded.Update, onClick = launch { checkUpdatesNow() })
         switch(
-            "Send anonymous usage stats",
-            "App starts, which feed you use, whether Reddit Home loads. Never your account or what you read",
+            "Send anonymous usage stats and crash reports",
+            "Screens used, load times, errors and crashes, to Ilay's own server. Never your account or what you read",
             Icons.Outlined.Insights, s.analytics, ctrl::setAnalytics,
         )
         val inSub = com.bennybar.luli_for_reddit.feature.home.inIlaySubreddit()
@@ -1778,16 +1794,10 @@ private suspend fun checkUpdatesNow() {
             title = { Text("Update available — v${info.version}") },
             text = { UpdateNoticeText("A newer version is available on GitHub.", info.notes) },
             dismissButton = { TextButton(onClick = { done(false) }) { Text("Later") } },
-            confirmButton = { Button(onClick = { done(true) }) { Text("Download") } },
+            confirmButton = { Button(onClick = { done(true) }) { Text(updateButtonLabel()) } },
         )
     } == true
-    if (download) {
-        runCatching {
-            nav.context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl ?: info.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
-    }
+    if (download) getUpdate(nav.context, info)
 }
 
 private const val BACKUP_FOLDER = "backupFolderUri"

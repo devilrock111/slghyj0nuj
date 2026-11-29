@@ -33,6 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.core.view.OneShotPreDrawListener
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +53,7 @@ import com.bennybar.luli_for_reddit.auth.OAuthFlow
 import com.bennybar.luli_for_reddit.auth.SessionState
 import com.bennybar.luli_for_reddit.core.isRedditHost
 import com.bennybar.luli_for_reddit.core.redditUrlInText
+import com.bennybar.luli_for_reddit.core.LauncherShortcuts
 import com.bennybar.luli_for_reddit.core.routeForRedditUrl
 import com.bennybar.luli_for_reddit.core.isShareLink
 import com.bennybar.luli_for_reddit.core.resolveShareLink
@@ -76,6 +80,7 @@ import com.bennybar.luli_for_reddit.feature.compose.DraftsScreen
 import com.bennybar.luli_for_reddit.feature.inbox.NotificationActivityScreen
 import com.bennybar.luli_for_reddit.feature.inbox.ComposeMessageScreen
 import com.bennybar.luli_for_reddit.feature.inbox.MessageThreadScreen
+import com.bennybar.luli_for_reddit.feature.inbox.ConversationScreen
 import com.bennybar.luli_for_reddit.feature.media.MediaViewerHost
 import com.bennybar.luli_for_reddit.feature.post.PostDetailScreen
 import com.bennybar.luli_for_reddit.feature.settings.ContentFiltersScreen
@@ -150,6 +155,9 @@ class IlayActivity : ComponentActivity() {
             val settings by app.settings.state.collectAsStateWithLifecycle()
             IlayTheme(settings) { AppRoot(pendingLink) }
         }
+        com.bennybar.luli_for_reddit.feature.media.keepStatusBarSpace(findViewById(android.R.id.content))
+        // Load-time stats: from the process starting to the first frame (once per process).
+        OneShotPreDrawListener.add(window.decorView) { Analytics.firstFrameDrawn() }
     }
 
     // Settings → Volume keys move between comments: a thread on screen takes
@@ -223,6 +231,11 @@ class IlayActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         if (app.inbox.handleLaunchIntent(intent)) return
+        // The launcher's Home shortcut (#317): back to Home from wherever the app was.
+        if (intent.action == LauncherShortcuts.ACTION_HOME) {
+            pendingLink.value = HOME_SHORTCUT
+            return
+        }
         // "Open in Ilay" in another app's share sheet: the link is in the text.
         val shared = intent.action == Intent.ACTION_SEND
         val uri = (if (shared) redditUrlInText(intent.getStringExtra(Intent.EXTRA_TEXT))?.let(Uri::parse) else intent.data)
@@ -309,6 +322,10 @@ private fun AppRoot(pendingLink: MutableStateFlow<Uri?>) {
         // Clearing the link re-keys this effect, so the work (a share link
         // resolves over the network) runs on the navigator's scope, not here.
         pendingLink.value = null
+        if (uri == HOME_SHORTCUT) {
+            navigator.resetTo(Route.Home)
+            return@LaunchedEffect
+        }
         navigator.scope.launch {
             // Share links (/r/<sub>/s/<code>) redirect to the real post first.
             val target = if (isShareLink(uri)) resolveShareLink(uri) ?: uri else uri
@@ -321,6 +338,19 @@ private fun AppRoot(pendingLink: MutableStateFlow<Uri?>) {
                     ?: navigator.openInBrowser(target)
             }
         }
+    }
+
+    // Screen stats: the kind of screen shown ("Subreddit", "Post"), never what's on it.
+    DisposableEffect(controller) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, dest, _ ->
+            Analytics.route(dest.route?.substringBefore('/')?.substringBefore('?')?.substringAfterLast('.'))
+        }
+        controller.addOnDestinationChangedListener(listener)
+        onDispose { controller.removeOnDestinationChangedListener(listener) }
+    }
+    LaunchedEffect(viewers) {
+        snapshotFlow { viewers.entries.lastOrNull { !it.closing }?.viewer?.let { it::class.simpleName + "Viewer" } }
+            .distinctUntilChanged().collect { Analytics.viewer(it) }
     }
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
@@ -396,6 +426,7 @@ private fun AppRoot(pendingLink: MutableStateFlow<Uri?>) {
                 }
                 screen<Route.Submit> { SubmitScreen(it.toRoute<Route.Submit>().subreddit) }
                 screen<Route.MessageThread> { MessageThreadScreen(it.toRoute<Route.MessageThread>().fullname) }
+                screen<Route.Conversation> { ConversationScreen(it.toRoute<Route.Conversation>().key) }
                 screen<Route.ComposeMessage> { ComposeMessageScreen(it.toRoute<Route.ComposeMessage>().to) }
                 screen<Route.Subreddit> { SubredditScreen(it.toRoute<Route.Subreddit>().name) }
                 screen<Route.Frontpage> { FrontpageScreen() }
@@ -446,3 +477,6 @@ private inline fun <reified T : Route> NavGraphBuilder.screen(
         }
     }
 }
+
+/** [IlayActivity.pendingLink]'s stand-in for the launcher's Home shortcut. */
+private val HOME_SHORTCUT: Uri = Uri.parse("ilay-shortcut://home")

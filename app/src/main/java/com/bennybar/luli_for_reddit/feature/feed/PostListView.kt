@@ -60,8 +60,6 @@ import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -78,6 +76,7 @@ import com.bennybar.luli_for_reddit.feature.digest.digestRows
 import com.bennybar.luli_for_reddit.feature.digest.rememberDigestUnread
 import com.bennybar.luli_for_reddit.feature.digest.rememberDigestView
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -128,7 +127,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlin.math.roundToInt
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableFloatStateOf
@@ -174,12 +178,16 @@ fun PostListView(
      * it goes, given its height, so it moves with the top bar and leaves with it.
      */
     floatingChipsY: ((Int) -> Int)? = null,
+    /** The floating row's height while it's there, 0 when it's gone: the bar leaves with it (#320). */
+    onFloatingChipsHeight: (Int) -> Unit = {},
     /** Bumped to go to the top and refresh, with the spinner (the Refresh floating button, #90). */
     refreshRequests: Int = 0,
     /** Hosted by the Posts tab: its re-tap and Back signals, and Home's hidden subreddits, apply. */
     postsTab: Boolean = false,
     /** Bumped to take the posts you've read off the list, with Undo (the Hide read posts floating button, #99). */
     hideReadRequests: Int = 0,
+    /** A second row under the chips, in the list and floating (Home's favorites, #311); given the chips' outline. */
+    feedRow: (@Composable (Float) -> Unit)? = null,
 ) {
     val controller = rememberFeedController(feedKey)
     val ui by controller.ui.collectAsStateWithLifecycle()
@@ -203,7 +211,7 @@ fun PostListView(
     var digestView: DigestView? = null
     val chipsState = rememberLazyListState()
     val floatingChipsState = rememberLazyListState()
-    val chipsIn: @Composable (LazyListState, Float) -> Unit = { state, outline ->
+    val chipsIn: @Composable (LazyListState, Float) -> Unit = { state, outline -> Column {
         FeedChips(
             outline = outline,
             sort = controller.sort,
@@ -220,7 +228,8 @@ fun PostListView(
             digest = showDigest,
             onDigest = if (digestChip) ({ on: Boolean -> app.digest.onPosts.value = on }) else null,
         )
-    }
+        feedRow?.invoke(outline)
+    } }
     // Under a fixed top bar (subreddits, custom feeds, #86) the floating row
     // follows the finger on its own, as Home's does with its bar: out as you
     // scroll down, back in as you scroll up. Home passes its own place for it.
@@ -349,6 +358,8 @@ fun PostListView(
                 if (!isFrontpage) controller.reloadIfOld()
             }
             isFrontpage -> controller.refreshIfExpired()
+            // A favorite shown on Home (#311) follows Home's "Refresh feed on open".
+            postsTab && controller.reloadIfBack() -> Unit
             else -> controller.refreshIfStale()
         }
     }
@@ -479,6 +490,12 @@ fun PostListView(
         // slowly they swap back and forth, so the chips blinked (#242, #248).
         if (chipsAt != null && isData) {
             var height by remember { mutableIntStateOf(0) }
+            // Only the bar that places it (Home's, a subreddit's): its own float has no bar.
+            if (floatingChipsY != null) {
+                val report by rememberUpdatedState(onFloatingChipsHeight)
+                LaunchedEffect(height) { report(height) }
+                DisposableEffect(Unit) { onDispose { report(0) } }
+            }
             val barColor = MaterialTheme.colorScheme.surface
             Box(
                 Modifier
@@ -528,8 +545,10 @@ private fun FeedList(
 ) {
     val homeStatus = if (homeMode) app.forYou.redditHome.status.collectAsStateWithLifecycle().value else null
     val dismissible = feedKey.isEmpty() && deckMode
-    // Home's hidden subreddits apply on the front page, and on the Posts tab when it shows r/all.
-    val frontpage = feedKey.isEmpty() || postsTab
+    // Home's hidden subreddits apply on the front page, and on the Posts tab when it shows r/all
+    // (not to a favorite shown there, #311).
+    val mainFeed = feedKey.isEmpty() || feedKey == app.settings.value.postsTabKey
+    val frontpage = feedKey.isEmpty() || (postsTab && mainFeed)
     val posts = rememberShownPosts(feedKey, state.posts)
     val hidden = state.posts.size - posts.size
 
@@ -560,7 +579,7 @@ private fun FeedList(
     val prefetched = remember { HashSet<String>() }
     val latestPosts by rememberUpdatedState(posts)
     // Posts only: the one-time Digest offer under the chips.
-    val offer = postsTab && com.bennybar.luli_for_reddit.feature.digest.rememberDigestOffer()
+    val offer = postsTab && mainFeed && com.bennybar.luli_for_reddit.feature.digest.rememberDigestOffer()
     val headerCount = (if (header != null) 2 else 1) + (if (offer) 1 else 0) // header + sort bar (+ the offer)
     // Back from Browse media (#103): the post it was on comes to the top.
     val firstPostRow by rememberUpdatedState(headerCount + if (homeStatus is HomeStatus.Saved || homeStatus is HomeStatus.FellBack) 1 else 0)
@@ -599,6 +618,9 @@ private fun FeedList(
                 }
             }
     }
+
+    // Load-time stats: the first posts on screen since the app started (once).
+    if (posts.isNotEmpty()) LaunchedEffect(Unit) { com.bennybar.luli_for_reddit.core.Analytics.feedShown() }
 
     // Settings › Mark read on scroll (#201): a post counts as read once it has gone off the
     // top of the screen, scrolled past, not as soon as it has been on screen a second.
@@ -740,7 +762,10 @@ private fun iconFor(s: PostSort): ImageVector = when (s) {
     PostSort.RISING -> Icons.AutoMirrored.Rounded.TrendingUp
 }
 
-/** The profile's sort: a button that opens the list (no room beside its tabs for [FeedChips]). */
+/**
+ * The profile's sort: a round button that opens the list (no room beside its tabs for
+ * [FeedChips]). Icon only, so the tabs keep their room (#324); the sort is in its label.
+ */
 @Composable
 fun SortBar(
     sort: PostSort,
@@ -749,17 +774,20 @@ fun SortBar(
     sorts: List<PostSort>,
 ) {
     val scope = rememberCoroutineScope()
-    Row(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-        AssistChip(
-            onClick = { scope.launch { showSortSheet(sort, time, onPick, sorts) } },
-            label = { Text(if (sort.needsTime) "${sort.label} · ${time.label}" else sort.label) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp)) },
-            shape = CircleShape,
-            border = null,
-            colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        )
+    val label = "Sort: " + if (sort.needsTime) "${sort.label}, ${time.label}" else sort.label
+    Box(
+        Modifier.padding(horizontal = 6.dp).size(40.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClickLabel = label) { scope.launch { showSortSheet(sort, time, onPick, sorts) } }
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
     }
 }
+
+/** [SortBar]'s width with its padding: kept on every profile tab so the tabs don't move (#324). */
+val SortBarSlot = 52.dp
 
 /**
  * The sort, with Top's time ranges in the same sheet (#181): New or Hot applies at once,

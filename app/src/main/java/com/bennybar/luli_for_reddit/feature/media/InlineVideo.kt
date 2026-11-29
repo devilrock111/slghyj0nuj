@@ -53,10 +53,15 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
 import com.bennybar.luli_for_reddit.app
+import com.bennybar.luli_for_reddit.core.Analytics
+import androidx.media3.common.PlaybackException
 import com.bennybar.luli_for_reddit.settings.Settings
 import com.bennybar.luli_for_reddit.settings.autoplayAllowed
 import com.bennybar.luli_for_reddit.settings.autoplayMode
+import com.bennybar.luli_for_reddit.core.net.Redgifs
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
@@ -108,7 +113,8 @@ private const val VISIBLE_THRESHOLD = 0.6f
  * scrolled away and back resumes where it was. Main thread only.
  */
 class InlineVideoPool(private val context: Context) {
-    private class Candidate(var url: String, var fraction: Float, var muted: Boolean)
+    private class Candidate(var url: String, var fraction: Float, var muted: Boolean, var page: String?)
+    private val scope = MainScope()
 
     private var player: ExoPlayer? = null
     private val candidates = LinkedHashMap<Any, Candidate>()
@@ -173,14 +179,18 @@ class InlineVideoPool(private val context: Context) {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) _ready.value = true
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Analytics.mediaError(p.currentMediaItem?.localConfiguration?.uri?.host, "video")
+            }
         })
         player = p
     }
 
-    fun report(key: Any, url: String, fraction: Float, muted: Boolean) {
+    fun report(key: Any, url: String, fraction: Float, muted: Boolean, page: String? = null) {
         val c = candidates[key]
         if (c == null) {
-            candidates[key] = Candidate(url, fraction, muted)
+            candidates[key] = Candidate(url, fraction, muted, page)
         } else {
             if (c.url == url && c.fraction == fraction) return
             c.url = url
@@ -248,7 +258,22 @@ class InlineVideoPool(private val context: Context) {
         activeUrl = c.url
         _active.value = bestKey
         sound(pl, c.muted)
-        pl.setMediaItem(mediaItemFor(c.url), positions[c.url] ?: 0L)
+        val page = c.page
+        if (page != null && Redgifs.id(page) != null) {
+            // A RedGifs clip (#310): Reddit's copy ([Candidate.url]) is silent, so play
+            // RedGifs' own mobile file, which has the sound; Reddit's copy if that fails.
+            val url = c.url
+            scope.launch {
+                val src = Redgifs.resolve(page, hd = false) ?: url
+                if (activeUrl == url && _active.value == bestKey) start(pl, src, url)
+            }
+        } else {
+            start(pl, c.url, c.url)
+        }
+    }
+
+    private fun start(pl: ExoPlayer, src: String, url: String) {
+        pl.setMediaItem(mediaItemFor(src), positions[url] ?: 0L)
         pl.prepare()
         pl.playWhenReady = foreground && !covered
     }
@@ -261,7 +286,7 @@ class InlineVideoPool(private val context: Context) {
  * viewport). Respects Settings › autoplay media.
  */
 @Composable
-internal fun InlineVideoImpl(url: String, height: Dp, onTap: () -> Unit, modifier: Modifier, poster: String?) {
+internal fun InlineVideoImpl(url: String, height: Dp, onTap: () -> Unit, modifier: Modifier, poster: String?, page: String?, silent: Boolean = false) {
     val settings by remember { app.settings.state }.collectAsStateWithLifecycle()
     val covered = LocalMediaCovered.current
     val canPlay = autoplayNow(settings) && !covered
@@ -288,7 +313,7 @@ internal fun InlineVideoImpl(url: String, height: Dp, onTap: () -> Unit, modifie
                         val h = coords.size.height
                         val visible = if (h > 0 && coords.isAttached) coords.boundsInWindow().height / h else 0f
                         // Quantized, so scrolling doesn't recompute on every pixel.
-                        pool.report(key, currentUrl, (visible * 20).roundToInt() / 20f, muted)
+                        pool.report(key, currentUrl, (visible * 20).roundToInt() / 20f, muted, page)
                     }
                 } else Modifier,
             ),
@@ -321,8 +346,8 @@ internal fun InlineVideoImpl(url: String, height: Dp, onTap: () -> Unit, modifie
                 // White, as in the full-screen player (#272).
                 Loading(Modifier.align(Alignment.Center).size(40.dp), color = Color.White)
             }
-            // Mute / unmute toggle.
-            if (ready) {
+            // Mute / unmute toggle; a GIF has no sound to turn on.
+            if (ready && !silent) {
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
