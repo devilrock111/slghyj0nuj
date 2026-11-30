@@ -1,0 +1,52 @@
+# One-time workflow: merge upstream v2.0.132 into fork main.
+# The merge has 3 known conflicts (2 files); they are resolved by the
+# included patch (resolve-132.patch), which keeps BOTH sides (the fork's
+# revealSpoilers and upstream's onQuote). The resulting tree must exactly
+# match the locally verified merge result (hash below); otherwise the job
+# fails WITHOUT pushing. The patch and this workflow delete themselves in
+# the merge commit, so main stays clean.
+name: Sync upstream v2.0.132 (one-time)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  merge-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out fork main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge upstream, apply resolution patch, verify, push
+        run: |
+          set -e
+          git config user.name "devilrock111"
+          git config user.email "devilrock111@users.noreply.github.com"
+          git remote add upstream https://github.com/bennybar/LuliReddit.git
+          git fetch upstream main
+          git checkout main
+          cp .github/workflows/resolve-132.patch /tmp/resolve-132.patch
+          # Merge; the 2 known conflicts are expected.
+          git merge --no-commit --no-ff upstream/main || true
+          git apply /tmp/resolve-132.patch
+          # Remove the one-time files so the merge commit is clean.
+          git rm -q .github/workflows/resolve-132.patch .github/workflows/sync-upstream-132.yml
+          git add -A
+          # Safety checks: no conflict markers, both features present.
+          if grep -qE '<<<<<<<|>>>>>>>' app/src/main/java/com/bennybar/luli_for_reddit/feature/markdown/RedditMarkdown.kt app/src/main/java/com/bennybar/luli_for_reddit/feature/post/PostDetailScreen.kt; then
+            echo "ERROR: conflict markers remain; aborting without pushing."
+            exit 1
+          fi
+          grep -q 'revealSpoilers' app/src/main/java/com/bennybar/luli_for_reddit/feature/markdown/RedditMarkdown.kt
+          grep -q 'onQuote' app/src/main/java/com/bennybar/luli_for_reddit/feature/markdown/RedditMarkdown.kt
+          grep -q 'revealSpoilers = settings.forceShowHidden, onQuote = LocalQuoteToPost.current' app/src/main/java/com/bennybar/luli_for_reddit/feature/post/PostDetailScreen.kt
+          grep -q 'miniThumbDirectFullscreen' app/src/main/java/com/bennybar/luli_for_reddit/feature/settings/SettingsScreen.kt
+          grep -q 'forceShowHidden' app/src/main/java/com/bennybar/luli_for_reddit/feature/settings/SettingsScreen.kt
+          [ "$(grep -c 'SpoilerOr(p, s)' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/PostCard.kt)" = "4" ]
+          # The merged tree must exactly match the locally verified result.
+          TREE=$(git write-tree)
+          [ "$TREE" = "b0dec71381bc3f43472394c04e64a8d06afd2132" ] || { echo "ERROR: unexpected merge tree $TREE; aborting without pushing."; exit 1; }
+          git commit -m "Sync upstream v2.0.132"
+          git merge-base --is-ancestor upstream/main HEAD || { echo "ERROR: upstream not merged"; exit 1; }
+          git push origin main
