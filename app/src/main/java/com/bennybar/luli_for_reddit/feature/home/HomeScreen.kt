@@ -47,7 +47,12 @@ import com.bennybar.luli_for_reddit.feature.about.UpdateNoticeText
 import com.bennybar.luli_for_reddit.feature.about.getUpdate
 import com.bennybar.luli_for_reddit.feature.about.updateButtonLabel
 import com.bennybar.luli_for_reddit.feature.about.maybeShowWhatsNew
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -326,7 +331,18 @@ fun HomeScreen() {
             settings.backLeavesApp && !drawer.isOpen && index == 0 && (scrollConnection.nearTop() || !settings.backScrollsToTop)
         }
     }
-    BackHandler(enabled = !backLeaves) {
+    // When Back returns to Posts from another tab, a back swipe previews it (#332): the tab
+    // shrinks and fades a little over Posts as the finger moves, like Android's own back
+    // preview; letting go switches, cancelling brings the tab back.
+    val tabBack = remember { Animatable(0f) }
+    PredictiveBackHandler(enabled = !backLeaves) { events ->
+        val toPosts = !drawer.isOpen && index != 0 && (!sideBar || scrollConnection.nearTop())
+        try {
+            events.collect { if (toPosts) tabBack.snapTo(it.progress) }
+        } catch (e: CancellationException) {
+            if (toPosts) shellScope.launch { tabBack.animateTo(0f) }
+            throw e
+        }
         if (drawer.isOpen) {
             shellScope.launch { drawer.close() }
         } else if (sideBar) {
@@ -353,6 +369,7 @@ fun HomeScreen() {
             // Like the system's own back on a launcher activity: to the background, state kept.
             context.findActivity()?.moveTaskToBack(true)
         }
+        tabBack.snapTo(0f)
     }
 
     // Compose the other tabs one frame after the first paint (the Posts tab
@@ -394,6 +411,7 @@ fun HomeScreen() {
             selected = index,
             count = 5,
             composeAll = allTabs,
+            backPreview = { BackSwipeEasing.transform(tabBack.value) },
             modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection),
         ) { i ->
             when (i) {
@@ -476,6 +494,10 @@ private fun SideBarDrawer(
     // carries it past the screen's edge and shows the page behind it (#41).
     // Standard (no bounce) for the drawer, Expressive again inside it.
     val motion = MaterialTheme.motionScheme
+    // How far a back swipe has gone, 0 → 1, while it closes the side bar (#332).
+    val backSwipe = remember { Animatable(0f) }
+    LaunchedEffect(drawer.currentValue) { if (drawer.currentValue == DrawerValue.Closed) backSwipe.snapTo(0f) }
+    val backShift = { BackSwipeEasing.transform(backSwipe.value) * BackSwipeShift }
     MaterialTheme(motionScheme = MotionScheme.standard()) {
         ModalNavigationDrawer(
             drawerState = drawer,
@@ -483,15 +505,25 @@ private fun SideBarDrawer(
             drawerContent = {
                 if (enabled) {
                     // Composed after the page, so Back closes the side bar before
-                    // the page's own Back handlers run.
-                    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+                    // the page's own Back handlers run. A back swipe slides the bar
+                    // out with the finger (#332): letting go closes it from there,
+                    // cancelling slides it back.
+                    PredictiveBackHandler(drawer.isOpen) { events ->
+                        try {
+                            events.collect { backSwipe.snapTo(it.progress) }
+                            scope.launch { drawer.close() }
+                        } catch (e: CancellationException) {
+                            scope.launch { backSwipe.animateTo(0f) }
+                            throw e
+                        }
+                    }
                     MaterialTheme(motionScheme = motion) {
                         // A tab on the home shell switches in place, under the closing bar.
                         // Anything that opens another page waits for the bar to finish
                         // closing: those pages appear with no transition (#118), which
                         // would cut its slide short (#140).
                         SideBar(
-                            selected, current, unread, open = drawer.targetValue == DrawerValue.Open,
+                            selected, current, unread, open = drawer.targetValue == DrawerValue.Open, backShift = backShift,
                             onTab = { i ->
                                 if (current == null) {
                                     scope.launch { drawer.close() }
@@ -513,7 +545,8 @@ private fun SideBarDrawer(
                         val x = drawer.currentOffset
                         if (x.isNaN()) 0f else {
                             if (x < closedAt[0]) closedAt[0] = x
-                            if (closedAt[0] == 0f) 0f else (1f - x / closedAt[0]).coerceIn(0f, 1f)
+                            // A back swipe's slide counts too, so the ☰ follows the bar (#332).
+                            if (closedAt[0] == 0f) 0f else ((1f - x / closedAt[0]) * (1f - backShift())).coerceIn(0f, 1f)
                         }
                     }
                 }
@@ -559,7 +592,7 @@ internal val SideBarItem.selectedIcon: ImageVector
  * [onTab] and [onPick] close it and run the choice.
  */
 @Composable
-private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, onTab: (Int) -> Unit, onPick: (() -> Unit) -> Unit) {
+private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, backShift: () -> Float, onTab: (Int) -> Unit, onPick: (() -> Unit) -> Unit) {
     val nav = LocalNavigator.current
     val cs = MaterialTheme.colorScheme
     val session by app.session.state.collectAsStateWithLifecycle()
@@ -577,7 +610,13 @@ private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, 
     val favorites = remember(list) { list.filter { it.userHasFavorited } }
     val recent = remember(visited) { visited.map { it.asSubreddit() } }
     val scope = rememberCoroutineScope()
-    ModalDrawerSheet(Modifier.width(300.dp)) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    ModalDrawerSheet(
+        Modifier
+            .width(300.dp)
+            // A back swipe slides it toward its edge (#332).
+            .graphicsLayer { translationX = size.width * backShift() * (if (rtl) 1f else -1f) },
+    ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             if (username == null) {
                 Text("Ilay", Modifier.padding(start = 16.dp, top = 20.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
@@ -743,6 +782,8 @@ private fun SideBarSubs(
 /**
  * IndexedStack: every tab stays composed (state, scroll position, running
  * effects), but only the selected one is measured, placed and drawn.
+ * While a back swipe previews going back to Posts ([backPreview] above 0, #332),
+ * Posts is drawn beneath the selected tab, which shrinks and fades a little.
  */
 @Composable
 private fun KeepAliveTabs(
@@ -750,20 +791,40 @@ private fun KeepAliveTabs(
     count: Int,
     composeAll: Boolean,
     modifier: Modifier = Modifier,
+    backPreview: () -> Float = { 0f },
     content: @Composable (Int) -> Unit,
 ) {
+    val peeking by remember { derivedStateOf { backPreview() > 0f } }
+    val corner = with(LocalDensity.current) { 28.dp.toPx() }
+    val surface = MaterialTheme.colorScheme.surface
     Layout(
         content = {
             for (i in 0 until count) {
-                Box(Modifier.fillMaxSize()) {
-                    if (composeAll || i == selected) CompositionLocalProvider(LocalTabShown provides (i == selected)) { content(i) }
+                // Some tabs draw on the shell's background, so the shrinking one gets its own
+                // while it shows over Posts.
+                val tabModifier = if (i != selected || selected == 0) Modifier else Modifier
+                    .graphicsLayer {
+                        val b = backPreview()
+                        if (b <= 0f) return@graphicsLayer
+                        scaleX = 1f - 0.1f * b
+                        scaleY = 1f - 0.1f * b
+                        shape = RoundedCornerShape(corner * b)
+                        clip = true
+                    }
+                    .then(if (peeking) Modifier.background(surface) else Modifier)
+                Box(Modifier.fillMaxSize().then(tabModifier)) {
+                    if (composeAll || i == selected || (i == 0 && peeking)) CompositionLocalProvider(LocalTabShown provides (i == selected)) { content(i) }
                 }
             }
         },
         modifier = modifier,
     ) { measurables, constraints ->
         val p = measurables[selected].measure(constraints)
-        layout(p.width, p.height) { p.place(0, 0) }
+        val under = if (peeking && selected != 0) measurables[0].measure(constraints) else null
+        layout(p.width, p.height) {
+            under?.place(0, 0)
+            p.place(0, 0)
+        }
     }
 }
 
@@ -962,3 +1023,9 @@ private suspend fun maybeSuggestNotifications() {
     app.inbox.pollInbox(false) // prime, don't notify for existing unread
     app.inbox.registerPolling()
 }
+
+/** How a back swipe's progress turns into movement: Material's predictive-back curve (#332). */
+internal val BackSwipeEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
+
+/** How much of its width the side bar slides out under a full back swipe (#332). */
+private const val BackSwipeShift = 0.6f

@@ -47,6 +47,34 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.132", "Nov 29, 2026",
+        listOf(
+            "Comment search uses the same search bar as Settings and History, with the match count and ↑ ↓ beside the field (#341)",
+            "Inbox: the Sent tab is gone; your sent messages are in each chat under Messages (#340)",
+        ),
+    ),
+    Release(
+        "2.0.131", "Nov 29, 2026",
+        listOf(
+            "Swiping a comment or post no longer scrolls the page when your finger drifts up or down (#338)",
+            "Calm comments: a swiped comment snaps back into its thread much faster, and the pieces above and below round their corners while it's out (#339)",
+            "Quote: select text in a comment or the post and tap Quote to start a reply with it quoted (#337)",
+        ),
+    ),
+    Release(
+        "2.0.130", "Nov 29, 2026",
+        listOf(
+            "Search and Profile tabs now match: the same rounded indicator that bounces between tabs, a light divider, and only the picked tab in your accent colour (#335)",
+        ),
+    ),
+    Release(
+        "2.0.129", "Nov 29, 2026",
+        listOf(
+            "Calm comments: swiping to vote slides the whole comment, which comes loose from its thread with the vote colour beside it, then snaps back in (#331)",
+            "Back gesture previews: the side bar slides away with your finger, pictures, galleries and videos shrink back toward their spot, and going back to Posts from another tab shows Posts behind it (#332)",
+        ),
+    ),
+    Release(
         "2.0.128", "Nov 29, 2026",
         listOf(
             "Opening a picture or video: the page behind it no longer slides up and back while the status bar hides (#326)",

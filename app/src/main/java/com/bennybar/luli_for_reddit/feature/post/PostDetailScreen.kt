@@ -35,7 +35,6 @@ import com.bennybar.luli_for_reddit.state.LocalAuthorIcons
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Brush
-import com.bennybar.luli_for_reddit.ui.SearchIcon
 import com.bennybar.luli_for_reddit.ui.subredditName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -92,8 +91,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
@@ -108,7 +105,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FiberNew
 import androidx.compose.material.icons.rounded.Forum
@@ -125,7 +121,6 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Delete
@@ -147,10 +142,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -177,11 +171,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -192,7 +189,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -258,6 +254,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
+import com.bennybar.luli_for_reddit.feature.feed.BloomTopBar
+import com.bennybar.luli_for_reddit.feature.feed.rememberBarSearch
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
@@ -317,8 +316,8 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
 
     // In-post comment search. Matches by fullname, not list position:
     // collapsing or loading more replies shifts positions.
-    var searchOpen by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    // The field is the bar's own search, as on Settings and History (#341).
+    val queryState = remember { mutableStateOf("") }
     var matchIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var matchPos by remember { mutableIntStateOf(0) }
     var currentMatchId by remember { mutableStateOf<String?>(null) }
@@ -353,14 +352,27 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
         scrollToMatch()
     }
 
-    fun toggleSearch() {
-        searchOpen = !searchOpen
-        if (!searchOpen) {
-            query = ""
-            matchIds = emptyList()
-            currentMatchId = null
+    // The bar holds on to these: through the latest, as the thread (`flat`) loads and changes.
+    val step by rememberUpdatedState<(Int) -> Unit> { stepMatch(it) }
+    val search by rememberUpdatedState<(String) -> Unit> { runSearch(it) }
+    val barSearch = rememberBarSearch("Search comments", queryState, onSearch = { step(1) }) {
+        val total = matchIds.size
+        if (queryState.value.isNotBlank()) {
+            Text(if (total == 0) "0/0" else "${matchPos + 1}/$total", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconTooltip("Previous") {
+            IconButton(onClick = { step(-1) }, enabled = total > 0, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.KeyboardArrowUp, "Previous")
+            }
+        }
+        IconTooltip("Next") {
+            IconButton(onClick = { step(1) }, enabled = total > 0, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.KeyboardArrowDown, "Next")
+            }
         }
     }
+    // Typing searches; closing the field empties it, which clears the highlights.
+    LaunchedEffect(barSearch) { snapshotFlow { queryState.value }.drop(1).collect { search(it) } }
 
     /**
      * Scrolls to the next comment below the current top that passes [match],
@@ -416,7 +428,7 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
         val h = listState.layoutInfo.viewportSize.height
         listState.animateScrollToItem(ci + 1, -(h * 0.25f).toInt())
         delay(1800)
-        if (currentMatchId == id && !searchOpen) currentMatchId = null
+        if (currentMatchId == id && !barSearch.open) currentMatchId = null
         revealId = null
     }
 
@@ -430,8 +442,9 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
     val hideButtons = settings.threadButtonsHideOnScroll && fingerScroll
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
+            BloomTopBar(
+                "",
+                titleContent = {
                     // Its name opens the community, as on a card (#322).
                     val community = thread?.post?.subreddit ?: subreddit.takeIf { it != "_" }
                     Text(
@@ -441,17 +454,14 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                navigationIcon = {
+                navigation = {
                     IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 },
+                // Comment search (#341): the 🔍 opens the bar's field, as on Settings and History.
+                search = barSearch.takeIf { thread != null },
                 actions = {
                     if (thread != null) {
                         SortMenu(vm.currentSort, vm::changeSort)
-                        IconTooltip("Search comments") {
-                            IconButton(onClick = ::toggleSearch) {
-                                Icon(if (searchOpen) Icons.Rounded.SearchOff else SearchIcon, "Search comments")
-                            }
-                        }
                         IconButton(onClick = { showPostActionsSheet(thread.post, onComment = actions::replyToPost) }) { Icon(Icons.Rounded.MoreVert, "More") }
                         if (username.isNotEmpty() && thread.post.author == username) OwnPostMenu(thread.post, vm, nav)
                     }
@@ -553,17 +563,6 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                 onTop = { backNotice = false; scope.launch { listState.animateScrollToItem(0) } },
                 onDone = { backNotice = false },
             )
-            if (searchOpen && thread != null) {
-                SearchBar(
-                    query = query,
-                    onQuery = { query = it; runSearch(it) },
-                    total = matchIds.size,
-                    pos = matchPos,
-                    onStep = ::stepMatch,
-                    onClose = ::toggleSearch,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(8.dp),
-                )
-            }
         }
     }
 }
@@ -771,13 +770,16 @@ private class ThreadActions(val vm: CommentsViewModel?, val nav: AppNavigator, v
         app.forYou.learner.comment(p)
     }
 
-    fun replyToPost() {
+    fun replyToPost() = replyToPost(null)
+
+    /** [quote]: selected text, already a Markdown quote (#337). */
+    fun replyToPost(quote: String?) {
         val p = post ?: return
-        scope.launch { showReplySheet(p.fullname, parentDepth = -1, post = p)?.let { onReplied(p.fullname, it) } }
+        scope.launch { showReplySheet(p.fullname, parentDepth = -1, post = p, quote = quote)?.let { onReplied(p.fullname, it) } }
     }
 
-    fun reply(c: Comment) {
-        scope.launch { showReplySheet(c.fullname, c.depth, replyingTo = c.author, post = post)?.let { onReplied(c.fullname, it) } }
+    fun reply(c: Comment, quote: String? = null) {
+        scope.launch { showReplySheet(c.fullname, c.depth, replyingTo = c.author, post = post, quote = quote)?.let { onReplied(c.fullname, it) } }
     }
 
     fun edit(c: Comment) {
@@ -887,7 +889,18 @@ private fun CommentList(
         val mine = me?.iconUrl?.takeIf { username.isNotEmpty() && username.lowercase() !in found }
         if (mine == null) found else found + (username.lowercase() to mine)
     }
-    CompositionLocalProvider(LocalListScrolling provides scrolling, LocalAuthorIcons provides if (settings.commentAvatars) icons else emptyMap()) {
+    // Quote in the post text's selection menu (#337): a reply to the post.
+    val quoteToPost = remember(actions, username) {
+        if (username.isEmpty()) null else { text: String -> quoteForReply(text).takeIf { it.isNotEmpty() }?.let { actions.replyToPost(it) }; Unit }
+    }
+    // Which Calm row is swiped out of its thread, for its neighbours' corners (#339).
+    val detached = remember { SwipeDetachState() }
+    CompositionLocalProvider(
+        LocalListScrolling provides scrolling,
+        LocalAuthorIcons provides if (settings.commentAvatars) icons else emptyMap(),
+        LocalQuoteToPost provides quoteToPost,
+        LocalSwipeDetachState provides detached,
+    ) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
@@ -915,32 +928,40 @@ private fun CommentList(
                     val first = i == 0 || c.depth == 0
                     val last = i == flat.lastIndex || flat[i + 1].depth == 0
                     val rails = CalmRails(c.depth, prev = if (i == 0) 0 else flat[i - 1].depth, next = if (i == flat.lastIndex) 0 else flat[i + 1].depth)
+                    val highlighted = currentMatchId == c.fullname
+                    // The rows either side in the same container: one swiped out rounds the corners facing it (#339).
+                    val prevKey = if (first) null else flat[i - 1].fullname
+                    val nextKey = if (last) null else flat[i + 1].fullname
                     Box(Modifier.animateItem(commentFadeIn, commentMove, commentFadeOut)) {
-                    CalmThreadRow(first, last, highlighted = currentMatchId == c.fullname) {
                         if (c.isMore) {
-                            Box(Modifier.fillMaxWidth().calmRails(rails)) {
-                                MoreRow(c, loading = c.fullname in thread.loadingMore, onClick = { actions.loadMore(c) }, start = calmIndent(c.depth) - 6.dp)
+                            CalmThreadRow(first, last, highlighted, prevKey, nextKey) {
+                                Box(Modifier.fillMaxWidth().calmRails(rails)) {
+                                    MoreRow(c, loading = c.fullname in thread.loadingMore, onClick = { actions.loadMore(c) }, start = calmIndent(c.depth) - 6.dp)
+                                }
                             }
                         } else {
                             val folded = CommentTree.folded(c.id) in thread.collapsed && c.id !in thread.collapsed
-                            Column {
-                                CalmCommentRow(
-                                    comment = c,
-                                    // Folded replies under it carry the lines on.
-                                    rails = if (folded) CalmRails(rails.depth, rails.prev, next = rails.depth) else rails,
-                                    isNew = isNew(c),
-                                    isOwn = username.isNotEmpty() && c.author == username,
-                                    opAuthor = thread.post.author,
-                                    collapsed = c.id in thread.collapsed,
-                                    settings = settings,
-                                    actions = actions,
-                                )
-                                if (folded) {
-                                    Box(Modifier.fillMaxWidth().calmRails(CalmRails(rails.depth, prev = rails.depth, rails.next))) { FoldedReplies(c, actions) }
-                                }
-                            }
+                            // The row draws its own slice of the container, so a swipe slides it out whole (#331).
+                            CalmCommentRow(
+                                comment = c,
+                                // Folded replies under it carry the lines on.
+                                rails = if (folded) CalmRails(rails.depth, rails.prev, next = rails.depth) else rails,
+                                first = first,
+                                last = last,
+                                highlighted = highlighted,
+                                prevKey = prevKey,
+                                nextKey = nextKey,
+                                isNew = isNew(c),
+                                isOwn = username.isNotEmpty() && c.author == username,
+                                opAuthor = thread.post.author,
+                                collapsed = c.id in thread.collapsed,
+                                settings = settings,
+                                actions = actions,
+                                below = if (!folded) null else {
+                                    { Box(Modifier.fillMaxWidth().calmRails(CalmRails(rails.depth, prev = rails.depth, rails.next))) { FoldedReplies(c, actions) } }
+                                },
+                            )
                         }
-                    }
                     }
                 }
             } else {
@@ -1076,63 +1097,6 @@ private fun OwnPostMenu(post: Post, vm: CommentsViewModel, nav: AppNavigator) {
                     }
                 }
             })
-        }
-    }
-}
-
-@Composable
-private fun SearchBar(
-    query: String,
-    onQuery: (String) -> Unit,
-    total: Int,
-    pos: Int,
-    onStep: (Int) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = cs.surfaceContainerHigh,
-        shadowElevation = 4.dp,
-    ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.width(6.dp))
-            Icon(SearchIcon, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
-            TextField(
-                value = query,
-                onValueChange = onQuery,
-                modifier = Modifier.weight(1f).focusRequester(focus),
-                placeholder = { Text("Search comments") },
-                singleLine = true,
-                colors = androidx.compose.material3.TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onStep(1) }),
-            )
-            if (query.isNotBlank()) {
-                Text(if (total == 0) "0/0" else "${pos + 1}/$total", fontSize = 12.sp, color = cs.onSurfaceVariant)
-            }
-            IconTooltip("Previous") {
-                IconButton(onClick = { onStep(-1) }, enabled = total > 0, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, "Previous")
-                }
-            }
-            IconTooltip("Next") {
-                IconButton(onClick = { onStep(1) }, enabled = total > 0, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, "Next")
-                }
-            }
-            IconTooltip("Close") {
-                IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.Close, "Close") }
-            }
         }
     }
 }
@@ -2024,9 +1988,13 @@ private fun CommentActionsRow(c: Comment, isOwn: Boolean, actions: ThreadActions
     }
 }
 
-/** A comment's text in a sheet, to select any part of it and copy that (#198). */
+/**
+ * A comment's text in a sheet, to select any part of it and copy that (#198).
+ * [onQuote] (signed in): the selection's menu also has Quote, which closes the
+ * sheet and hands over the selected text (#337).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
-private fun showSelectText(body: String) {
+private fun showSelectText(body: String, onQuote: ((String) -> Unit)? = null) {
     Overlays.launch { done ->
         ModalBottomSheet(onDismissRequest = done) {
             Column(
@@ -2037,7 +2005,11 @@ private fun showSelectText(body: String) {
                 Spacer(Modifier.height(4.dp))
                 Text("Long press a word, then drag to choose", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
-                RedditMarkdown(body, selectable = true)
+                RedditMarkdown(
+                    body,
+                    selectable = true,
+                    onQuote = onQuote?.let { quote -> { text: String -> done(); quote(text) } },
+                )
             }
         }
     }
@@ -2069,7 +2041,19 @@ private fun ColumnScope.CommentMenuItems(
             )
             DropdownMenuItem(text = { Text("Copy text") }, onClick = { pick { copyToClipboard(c.body) } })
             // Part of it (#198), as iOS's: long press stays collapse.
-            DropdownMenuItem(text = { Text("Select text") }, onClick = { pick { showSelectText(c.body) } })
+            DropdownMenuItem(
+                text = { Text("Select text") },
+                onClick = {
+                    pick {
+                        // Quote (#337): reply to this comment with the selection quoted.
+                        val quote = if (app.session.username.isEmpty()) null else { text: String ->
+                            quoteForReply(text).takeIf { it.isNotEmpty() }?.let { actions.reply(c, it) }
+                            Unit
+                        }
+                        showSelectText(c.body, quote)
+                    }
+                },
+            )
             if (c.permalink.isNotEmpty()) DropdownMenuItem(text = { Text("Share") }, onClick = { pick { actions.share(c) } })
             DropdownMenuItem(text = { Text("Share as image") }, onClick = { pick { actions.shareImage(c) } })
         }
@@ -2150,27 +2134,70 @@ private fun Modifier.calmRails(rails: CalmRails) = drawBehind {
  * One row of a Calm thread container (surfaceContainerLow, radius 24, 12dp
  * side margin): [first] rounds the top and adds the container's top inset,
  * [last] rounds the bottom and leaves the 10dp gap to the next thread. Its
- * content draws the rails ([calmRails]).
+ * content draws the rails ([calmRails]). While its comment is swiped
+ * ([LocalSwipeDetach], #331), its slice comes loose: [CalmSliceShape] opens a
+ * gap above and below it and rounds its corners, drawn, not laid out, so the
+ * list doesn't re-measure while it animates. The rows either side ([prevKey],
+ * [nextKey]) round the corners that face it as it goes (#339).
  */
 @Composable
-private fun CalmThreadRow(first: Boolean, last: Boolean, highlighted: Boolean, content: @Composable () -> Unit) {
+private fun CalmThreadRow(
+    first: Boolean,
+    last: Boolean,
+    highlighted: Boolean,
+    prevKey: String? = null,
+    nextKey: String? = null,
+    content: @Composable () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     val r = com.bennybar.luli_for_reddit.ui.theme.commentCorner(CalmRadius) // Settings › Comment corner roundness (#331)
-    val shape = RoundedCornerShape(
-        topStart = if (first) r else 0.dp,
-        topEnd = if (first) r else 0.dp,
-        bottomStart = if (last) r else 0.dp,
-        bottomEnd = if (last) r else 0.dp,
-    )
+    val detach = LocalSwipeDetach.current
+    val neighbours = LocalSwipeDetachState.current
     Box(
         Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, bottom = if (last) 10.dp else 0.dp)
-            .clip(shape)
+            .graphicsLayer {
+                val own = detach()
+                // Read here, in the draw phase: a neighbour's swipe only redraws this row.
+                val top = maxOf(own, neighbours?.of(prevKey) ?: 0f)
+                val bottom = maxOf(own, neighbours?.of(nextKey) ?: 0f)
+                shape = CalmSliceShape(first, last, r, own, top, bottom)
+                clip = true
+            }
             .background(com.bennybar.luli_for_reddit.feature.feed.calmCardColor())
             .padding(top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp)
             .then(if (highlighted) Modifier.background(cs.primaryContainer) else Modifier),
     ) { content() }
+}
+
+/** The gap a swiped Calm row opens above and below its slice (#331). */
+private val CalmDetachGap = 4.dp
+
+/**
+ * A Calm row's slice of its thread container: [first] / [last] round its top / bottom.
+ * [detach] (0 to 1) insets its open edges by up to [CalmDetachGap], so a swiped row reads as a
+ * card of its own (#331). [roundTop] / [roundBottom] (0 to 1) round its open edges: its own
+ * swipe, or the row beside it coming loose (#339). At 0 it's the plain container slice.
+ */
+private class CalmSliceShape(
+    val first: Boolean,
+    val last: Boolean,
+    val radius: Dp,
+    val detach: Float,
+    val roundTop: Float = detach,
+    val roundBottom: Float = detach,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val r = with(density) { radius.toPx() }
+        val gap = with(density) { CalmDetachGap.toPx() } * detach
+        val top = if (first) 0f else gap
+        val bottom = size.height - if (last) 0f else gap
+        val half = ((bottom - top) / 2).coerceAtLeast(0f)
+        val rt = CornerRadius((if (first) r else r * roundTop).coerceAtMost(half))
+        val rb = CornerRadius((if (last) r else r * roundBottom).coerceAtMost(half))
+        return Outline.Rounded(RoundRect(0f, top, size.width, bottom, rt, rt, rb, rb))
+    }
 }
 
 /**
@@ -2183,12 +2210,18 @@ private fun CalmThreadRow(first: Boolean, last: Boolean, highlighted: Boolean, c
 private fun CalmCommentRow(
     comment: Comment,
     rails: CalmRails,
+    first: Boolean,
+    last: Boolean,
+    highlighted: Boolean,
     isNew: Boolean,
     isOwn: Boolean,
     opAuthor: String,
     collapsed: Boolean,
     settings: Settings,
     actions: ThreadActions,
+    below: (@Composable () -> Unit)? = null,
+    prevKey: String? = null,
+    nextKey: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val votes = LocalVoteColors.current
@@ -2225,12 +2258,22 @@ private fun CalmCommentRow(
         SwipeAction.HIDE, SwipeAction.DISMISS, SwipeAction.HIDE_SUB, SwipeAction.NONE -> null
     }
 
+    // The row's slice of its thread container slides out whole, the action's pill in the
+    // space it leaves (#331): the swipe wraps the container row, not just the comment.
     SwipeActions(
         enabled = settings.swipeActions,
         start = swipe(settings.swipeCommentStart),
         end = swipe(settings.swipeCommentEnd),
-        slideColor = com.bennybar.luli_for_reddit.feature.feed.calmCardColor(),
+        actionInset = PaddingValues(
+            start = 12.dp,
+            end = 12.dp,
+            top = if (first) 0.dp else CalmDetachGap,
+            bottom = if (last) 10.dp else CalmDetachGap,
+        ),
+        detachKey = comment.fullname,
     ) {
+    CalmThreadRow(first, last, highlighted, prevKey, nextKey) {
+    Column {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -2337,6 +2380,9 @@ private fun CalmCommentRow(
             if (buttonsOnTap) AnimatedVisibility(showButtons, enter = commentButtonsIn, exit = commentButtonsOut) { CalmCommentButtons(comment, isOwn, actions, toggle) }
             else CalmCommentButtons(comment, isOwn, actions, toggle)
         }
+        below?.invoke()
+    }
+    }
     }
 }
 
@@ -2464,8 +2510,13 @@ private fun PostBody(p: Post) {
     val settings by app.settings.state.collectAsState()
     var shown by rememberSaveable(p.id) { mutableStateOf(!p.spoiler) }
     if (!shown && !settings.forceShowHidden) return com.bennybar.luli_for_reddit.feature.feed.SpoilerTextCover { shown = true }
-    ScaledText(TextKind.POST_TEXT) { BodyWithMedia(p.selftext, p.bodyMedia, LocalNavigator.current, maxMedia = 10, selectable = true, revealSpoilers = settings.forceShowHidden) }
+    ScaledText(TextKind.POST_TEXT) {
+        BodyWithMedia(p.selftext, p.bodyMedia, LocalNavigator.current, maxMedia = 10, selectable = true, revealSpoilers = settings.forceShowHidden, onQuote = LocalQuoteToPost.current)
+    }
 }
+
+/** The post page's reply-to-the-post with selected text quoted (#337); null when signed out. */
+private val LocalQuoteToPost = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * A post / comment body in reading order: markdown text, with each image,
@@ -2473,11 +2524,19 @@ private fun PostBody(p: Post) {
  * shows as that media, not as the link).
  */
 @Composable
-private fun BodyWithMedia(body: String, media: Map<String, String>, nav: AppNavigator, maxMedia: Int, selectable: Boolean = false, revealSpoilers: Boolean = false) {
+private fun BodyWithMedia(
+    body: String,
+    media: Map<String, String>,
+    nav: AppNavigator,
+    maxMedia: Int,
+    selectable: Boolean = false,
+    revealSpoilers: Boolean = false,
+    onQuote: ((String) -> Unit)? = null,
+) {
     val segments = remember(body, media) { bodySegments(body, media, maxMedia) }
     for (seg in segments) {
         when (seg) {
-            is BodySegment.Text -> RedditMarkdown(seg.markdown, selectable = selectable, revealSpoilers = revealSpoilers)
+            is BodySegment.Text -> RedditMarkdown(seg.markdown, selectable = selectable, revealSpoilers = revealSpoilers, onQuote = onQuote)
             is BodySegment.Media -> CommentMedia("", listOf(seg.uri), nav, max = 1)
         }
     }
@@ -2652,9 +2711,7 @@ internal fun SampleCommentThread(comments: List<Comment>, opAuthor: String, sett
                 val first = i == 0 || c.depth == 0
                 val last = i == comments.lastIndex || comments[i + 1].depth == 0
                 val rails = CalmRails(c.depth, prev = if (i == 0) 0 else comments[i - 1].depth, next = if (i == comments.lastIndex) 0 else comments[i + 1].depth)
-                CalmThreadRow(first, last, highlighted = false) {
-                    CalmCommentRow(c, rails, isNew = false, isOwn = false, opAuthor = opAuthor, collapsed = false, settings = settings, actions = actions)
-                }
+                CalmCommentRow(c, rails, first, last, highlighted = false, isNew = false, isOwn = false, opAuthor = opAuthor, collapsed = false, settings = settings, actions = actions)
             } else {
                 CommentTile(c, highlighted = false, isNew = false, isOwn = false, opAuthor = opAuthor, collapsed = false, settings = settings, actions = actions)
             }
