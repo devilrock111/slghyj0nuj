@@ -408,8 +408,14 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
     actions.post = thread?.post
     actions.flat = flat
     actions.translatedComments = ui.commentTranslations.keys
-    actions.translateButton = if (ui.translateTargets.isEmpty()) null else {
-        { size -> TranslateButton(ui.translateTargets, ui.translatedTo, ui.translating, vm::translateTo, size) }
+    // Snapshot state on actions, so the post header (inside the list, which skips
+    // recomposing when nothing it takes changed) shows the button when the
+    // language is detected after the thread. A revisit, with the commenters'
+    // pictures already cached, had nothing else redraw it (#345).
+    actions.translateButton = remember(ui.translateTargets, ui.translatedTo, ui.translating) {
+        if (ui.translateTargets.isEmpty()) null else {
+            { size -> TranslateButton(ui.translateTargets, ui.translatedTo, ui.translating, vm::translateTo, size) }
+        }
     }
 
     // A reply just posted: once it's in the list, scroll to it and highlight
@@ -839,7 +845,7 @@ private class ThreadActions(val vm: CommentsViewModel?, val nav: AppNavigator, v
     fun share(c: Comment) = nav.share("https://reddit.com${c.permalink}")
 
     /** The post's Translate button, when it has languages to offer (set by the screen). */
-    var translateButton: (@Composable (Dp) -> Unit)? = null
+    var translateButton: (@Composable (Dp) -> Unit)? by mutableStateOf(null)
 
     /** Comments translated one by one (set by the screen). */
     var translatedComments: Set<String> = emptySet()
@@ -1272,7 +1278,7 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     if (settings.postDisplay.isCalm) {
-        CalmPostHeader(p, fresh, score, likes, saved, numComments, ::vote, ::toggleSave, translate, Modifier.voteGlow(glow, rtl, fadeTop = true))
+        CalmPostHeader(p, fresh, score, likes, saved, numComments, ::vote, ::toggleSave, translate, Modifier.voteGlow(glow, rtl, fadeTop = true), settings.postPageTitleTextScale.toFloat())
         return
     }
 
@@ -1297,7 +1303,9 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
             }
         }
         Spacer(Modifier.height(12.dp))
-        ScaledText(TextKind.TITLE) { Text(p.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, lineHeight = 1.3.em)) }
+        // Settings › Post page title (#342) on top of the titles' size.
+        val titleStyle = MaterialTheme.typography.titleLarge
+        ScaledText(TextKind.TITLE) { Text(p.title, style = titleStyle.copy(fontSize = titleStyle.fontSize * settings.postPageTitleTextScale.toFloat(), fontWeight = FontWeight.Bold, lineHeight = 1.3.em)) }
         p.linkFlair?.let {
             Spacer(Modifier.height(8.dp))
             com.bennybar.luli_for_reddit.feature.feed.Flair(it)
@@ -1367,6 +1375,7 @@ private fun CalmPostHeader(
     toggleSave: () -> Unit,
     translate: (@Composable (Dp) -> Unit)?,
     glow: Modifier,
+    titleScale: Float, // Settings › Post page title (#342)
 ) {
     val cs = MaterialTheme.colorScheme
     val nav = LocalNavigator.current
@@ -1381,21 +1390,25 @@ private fun CalmPostHeader(
 
     Column(Modifier.fillMaxWidth().then(glow).padding(start = 20.dp, top = 4.dp, end = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                LetterAvatar(
-                    p.subreddit,
-                    size = 40.dp,
-                    container = cs.secondaryContainer,
-                    content = cs.onSecondaryContainer,
-                    imageUrl = about?.iconUrl,
-                    modifier = Modifier.clickable { nav.openSubreddit(p.subreddit) },
-                )
-                // The poster's picture on the community's, as on the cards (#306).
-                if (app.settings.value.postAvatars) {
-                    PosterBadge(p, 18.dp, cs.surface, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
+            // Settings › Subreddit icons: Letter keeps the circle, Hidden drops it (#343).
+            val icons = app.settings.value
+            if (!icons.subredditIconsHidden) {
+                Box {
+                    LetterAvatar(
+                        p.subreddit,
+                        size = 40.dp,
+                        container = cs.secondaryContainer,
+                        content = cs.onSecondaryContainer,
+                        imageUrl = about?.iconUrl?.takeIf { icons.subredditIcons },
+                        modifier = Modifier.clickable { nav.openSubreddit(p.subreddit) },
+                    )
+                    // The poster's picture on the community's, as on the cards (#306).
+                    if (icons.postAvatars) {
+                        PosterBadge(p, 18.dp, cs.surface, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
+                    }
                 }
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     subredditName(p.subredditPrefixed.ifEmpty { p.subreddit }),
@@ -1451,7 +1464,7 @@ private fun CalmPostHeader(
             Text(
                 p.title,
                 Modifier.padding(top = 14.dp),
-                fontSize = 24.sp,
+                fontSize = 24.sp * titleScale,
                 fontWeight = FontWeight.Normal,
                 lineHeight = 1.2.em,
                 letterSpacing = (-0.01).em,
