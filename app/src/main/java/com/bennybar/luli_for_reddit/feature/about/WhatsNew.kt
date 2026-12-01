@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,7 +19,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -33,6 +38,9 @@ import androidx.compose.ui.unit.sp
 import com.bennybar.luli_for_reddit.BuildConfig
 import com.bennybar.luli_for_reddit.app
 import com.bennybar.luli_for_reddit.feature.feed.BloomTopBar
+import com.bennybar.luli_for_reddit.feature.home.ILAY_SUBREDDIT
+import com.bennybar.luli_for_reddit.feature.home.ilaySubredditActionNow
+import com.bennybar.luli_for_reddit.feature.home.joinIlaySubreddit
 import com.bennybar.luli_for_reddit.feature.markdown.RedditMarkdown
 import com.bennybar.luli_for_reddit.nav.Route
 import com.bennybar.luli_for_reddit.ui.Overlays
@@ -46,6 +54,59 @@ class Release(val version: String, val date: String, val highlights: List<String
  * with every release.
  */
 val CHANGELOG = listOf(
+    Release(
+        "2.0.139", "Dec 1, 2026",
+        listOf(
+            "What's new now has a button for r/IlayFR, Ilay's own community: news, help and ideas (#372)",
+        ),
+    ),
+    Release(
+        "2.0.138", "Dec 1, 2026",
+        listOf(
+            "Videos: when Reddit refuses a video's stream, Ilay plays its other copy instead of an error, and the error says what really went wrong (#371)",
+            "Profile pictures in comments: Pictures, Initials or None, which hides the circle completely (#369)",
+            "Home's menu: Dark mode and Hide read posts switches (#370); For You's \"Hide opened posts\" setting is named for what it does",
+            "Custom feeds: removing a community shows Undo",
+        ),
+    ),
+    Release(
+        "2.0.137", "Dec 1, 2026",
+        listOf(
+            "New post: the community's rules while you write (post types, required flair, title and text rules), a searchable community picker, and Reddit's errors in plain words",
+            "New post: one Images type (an image or a gallery with captions, links and reordering), text on every post type, photos and videos inside a text post, Preview, OC, and a full draft per community",
+            "Photos and videos upload with the website sign-in too",
+            "AI: write your own summary prompts or copy a built-in one to change it (kept in backups)",
+            "Translation: any language as the second one (type its code), and translations are kept on the phone so a thread doesn't spend your quota twice",
+            "Inbox notifications go away once their items are read (#366)",
+            "Settings › Open videos without controls: just the video, a tap for the controls (#365)",
+            "Custom feeds: adding more communities to a feed works again (#368); clearer comment pictures setting (#364)",
+            "The post page keeps the card's picture while its own loads, instead of a blank and a second load",
+        ),
+    ),
+    Release(
+        "2.0.136", "Nov 30, 2026",
+        listOf(
+            "Posts: the community name and icon now slide up from above the title into the top bar as you scroll (#348)",
+            "Different colours in dark mode: give dark mode its own wallpaper colours, accent or palette, e.g. Monochrome (#356)",
+            "Quote is first in the text menu, closing a reply with only the quote doesn't ask to keep it, and Select text opens taller and drags up (#363)",
+            "Appearance › Post flair: hide the flair chip on posts and the post page (#359)",
+            "Messages: grouped bubbles with the time inside, cleaner date pills and message bar (#358)",
+            "Buttons and chips square off a little while you press them (#361)",
+            "Filter chips hide with the header on the first scroll (#362), Inbox's chips follow the transparent setting (#360), and the layout grid in Home's menu fills its last row (#357)",
+        ),
+    ),
+    Release(
+        "2.0.135", "Nov 30, 2026",
+        listOf(
+            "Posts: the community name is shown once; as you scroll, it and its icon move up from above the title into the top bar (#348)",
+            "Pulling to refresh no longer folds the floating button (#346)",
+            "Side bar: content fades under the status bar like the feeds, and its dividers are the same light grey as the tab bars (#347)",
+            "Appearance: choice chips match the app's filter chips (fonts with ✓, styles with their icons) and selections use the light accent again (#351)",
+            "Comment corner roundness moved to the Comments section, beside the preview (#349); the \"Default\" post style is now called \"Classic\" (#350)",
+            "Monochrome theme: the tick in on/off switches is visible again (#352)",
+            "Calm comments: the search and new-reply highlight fills the whole card (#353)",
+        ),
+    ),
     Release(
         "2.0.134", "Nov 30, 2026",
         listOf(
@@ -1033,8 +1094,9 @@ suspend fun maybeShowWhatsNew() {
         CHANGELOG.filter { newer(it.version.substringAfterLast(' '), seen) }.take(3)
     }
     if (releases.isEmpty()) return
-    val all = Overlays.show<Boolean> { done ->
-        ModalBottomSheet(onDismissRequest = { done(false) }) {
+    val ilayAction = ilaySubredditActionNow()
+    val choice = Overlays.show<WhatsNewChoice> { done ->
+        ModalBottomSheet(onDismissRequest = { done(WhatsNewChoice.Close) }) {
             Column(
                 Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())
                     .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
@@ -1042,16 +1104,34 @@ suspend fun maybeShowWhatsNew() {
                 Text("What's new in Ilay $current", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(12.dp))
                 for (r in releases) ReleaseNotes(r, showVersion = releases.size > 1)
+                // Ilay's subreddit, where its news and help are (#372).
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(20.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Forum, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("r/$ILAY_SUBREDDIT", fontWeight = FontWeight.SemiBold)
+                            Text("News, help and ideas", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        FilledTonalButton(onClick = { done(WhatsNewChoice.Subreddit) }) { Text(ilayAction) }
+                    }
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { done(true) }) { Text("All changes") }
+                    TextButton(onClick = { done(WhatsNewChoice.All) }) { Text("All changes") }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { done(false) }) { Text("Got it") }
+                    Button(onClick = { done(WhatsNewChoice.Close) }) { Text("Got it") }
                 }
             }
         }
     }
-    if (all == true) app.navigatorOrNull?.push(Route.WhatsNew)
+    when (choice) {
+        WhatsNewChoice.All -> app.navigatorOrNull?.push(Route.WhatsNew)
+        WhatsNewChoice.Subreddit -> joinIlaySubreddit()
+        else -> {}
+    }
 }
+
+private enum class WhatsNewChoice { Close, All, Subreddit }
 
 @Composable
 private fun ReleaseNotes(r: Release, showVersion: Boolean = true) {

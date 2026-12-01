@@ -25,8 +25,8 @@ android {
         // Must exceed every Flutter build's code: its per-ABI APKs were
         // abi*1000 + build (arm64 v1.0.51 = 2051, x86_64 = 4051). Scheme:
         // 20000 + build, the same for every ABI.
-        versionCode = 20174
-        versionName = "2.0.134"
+        versionCode = 20179
+        versionName = "2.0.139"
     }
 
     dependenciesInfo {
@@ -106,6 +106,8 @@ dependencies {
 
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
+    // Reddit's DASH manifest: a video's fallback when its HLS playlist is refused (#371).
+    implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource.okhttp)

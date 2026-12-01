@@ -119,6 +119,8 @@ final class InboxModule: UserScoped {
                 if Task.isCancelled || gen != generation { return }
                 states[place] = InboxTabState(items: listing.items, after: listing.after, loading: false)
                 loadedAt[place] = nowMillis()
+                // Read meanwhile (elsewhere too): their notifications go (#366).
+                InboxNotifications.clear(readIn(listing.items))
             } catch {
                 if Task.isCancelled || gen != generation { return }
                 states[place]?.loading = false
@@ -177,17 +179,10 @@ final class InboxModule: UserScoped {
         return nil
     }
 
-    /// Replies / mentions (comment ids) Reddit's notification list says you opened
-    /// elsewhere: mark the loaded unread ones read here and in Reddit's inbox (not
-    /// back on the notification list, where they already are).
-    func markReadFromReddit(_ commentIds: [String]) {
-        for id in commentIds where isNew("t1_\(id)") == true {
-            markRead("t1_\(id)", notifications: false)
-        }
-    }
-
-    /// Optimistically marks one item read locally and on the server (`notifications`: Reddit's notification list too).
-    func markRead(_ fullname: String, notifications: Bool = true) {
+    /// Optimistically marks one item read locally, on the server and on Reddit's notification list.
+    func markRead(_ fullname: String) {
+        // Its notification goes even when the item reads as read already (#366).
+        InboxNotifications.clear([fullname])
         // Already read: nothing to send (a repeated swipe used to fire again and
         // again, hitting Reddit's rate limit).
         if isNew(fullname) == false { return }
@@ -197,13 +192,14 @@ final class InboxModule: UserScoped {
             if (try? await c.repository.markRead(fullname)) != nil { refreshUnread() }
         }
         // Replies and mentions also sit in Reddit's notification list (website sign-in).
-        if notifications, fullname.hasPrefix("t1_") { c.redditNotifications.markReadOnReddit(fullname.removePrefix("t1_")) }
+        if fullname.hasPrefix("t1_") { c.redditNotifications.markReadOnReddit(fullname.removePrefix("t1_")) }
     }
 
     /// A conversation opened (#315): its unread messages, top-level or replies in a
     /// thread, read here and on Reddit in one request.
     func markReadMany(_ fullnames: [String]) {
         if fullnames.isEmpty { return }
+        InboxNotifications.clear(fullnames)
         let ids = Set(fullnames)
         for key in Array(states.keys) {
             guard let items = states[key]?.items else { continue }
@@ -254,6 +250,7 @@ final class InboxModule: UserScoped {
             states[place] = before
             throw error
         }
+        await InboxNotifications.clearAllBut([])
         c.redditNotifications.markAllReadOnReddit()
         refreshLoadedTabs()
     }
@@ -307,6 +304,13 @@ final class InboxModule: UserScoped {
         // The daily Digest: open it where you are.
         case DigestNotifications.target:
             openFromNotification(.digest, inbox: false)
+        // Reddit's own notification (upvotes, trending…): its post in Ilay, else the browser.
+        case InboxNotifications.targetLink:
+            guard let link = (info[InboxNotifications.extraLink] as? String).flatMap(URL.init(string:)) else {
+                openFromNotification(nil, inbox: true)
+                return
+            }
+            if let route = routeForRedditUrl(link) { openFromNotification(route, inbox: false) } else { c.navigator.openInBrowser(link) }
         case InboxNotifications.targetMessage:
             openFromNotification((info[InboxNotifications.extraMessage] as? String).map { .messageThread(fullname: $0) }, inbox: true)
         default:
@@ -389,6 +393,10 @@ final class InboxModule: UserScoped {
         }
         let userNow = await c.secureStore.username() ?? ""
         if gen != generation || userNow != user { return [] }
+        // Shown before and no longer unread: read since, here or elsewhere (#366). Only
+        // when this is the whole unread list (under one page): an older unread item past
+        // it would otherwise lose its notification.
+        if items.count < 25 { await InboxNotifications.clearAllBut(items.map(\.fullname)) }
         let fresh = items.filter { !seen.contains($0.fullname) }
         var shown: [UnreadItem] = []
         if notify, primed {
@@ -499,4 +507,10 @@ func flutterPayloadRoute(_ payload: String) -> (route: Route?, inbox: Bool) {
         return (.messageThread(fullname: id), true)
     }
     return (nil, !reminder)
+}
+
+/// The read items in an inbox listing, conversations' replies included: their
+/// notifications can go (#366).
+func readIn(_ items: [InboxItem]) -> [String] {
+    items.flatMap { [$0] + $0.replies }.filter { !$0.isNew }.map(\.fullname)
 }

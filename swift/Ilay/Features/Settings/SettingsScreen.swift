@@ -36,7 +36,7 @@ private let summaryLanguages: [(String, String)] = [
 ]
 
 /// AI summary styles, by persisted index (`aiSummaryStyle`).
-private let summaryStyleLabels = ["TL;DR", "Key points", "Consensus & disagreements", "Explain like I'm 5"]
+private let newPromptChoice = "\u{0}new"
 
 private let aiModels = ["gpt-6.1-sol", "gpt-5.5", "gpt-5.4-mini", "gpt-5.4-nano"]
 
@@ -47,6 +47,8 @@ let navStyles: [(String, String)] = [
 ]
 
 private let customModel = "\0custom"
+
+private let otherLanguage = "\u{0}other"
 
 /// Settings → Second language: the languages Ilay can translate into (phone or service).
 private let translateLanguages = [
@@ -105,7 +107,8 @@ private let settingsMoves: [String: (section: String, group: Int)] = [
     "r/ and u/ before names": ("Appearance", 0),
     "Theme": ("Appearance", 1), "Accent color": ("Appearance", 1),
     "Font size": ("Appearance", 2), "Post titles": ("Appearance", 2), "Post text": ("Appearance", 2), "Reset text sizes": ("Appearance", 2),
-    "Comments": ("Appearance", 3),
+    // With Comments, so its Preview (a sample thread) shows it (#349).
+    "Comments": ("Appearance", 3), "Comment corner roundness": ("Appearance", 3),
     "App icon": ("Appearance", 4), "Floating filter chips": ("Appearance", 4),
     "u/ before your name in the side bar": ("Appearance", 4),
     // Navigation: the tabs and side bar, then the top bar.
@@ -201,6 +204,8 @@ struct SettingsCatalog {
             ctrl.setSubredditIconsHidden(v == 2)
             if v != 2 { ctrl.setSubredditIcons(v == 0) }
         }
+        // Post flair (#359): off drops the flair chips; the NSFW and Spoiler labels aren't flair and stay.
+        b.toggle("Post flair", "The community's flair chip on posts and the post page. Off: hidden (NSFW and Spoiler labels stay)", s.postFlairs, set: ctrl.setPostFlairs)
         if !s.subredditIconsHidden {
             b.toggle("Poster's picture on posts", "A small profile picture on the community's icon. One more Reddit request per page of posts", s.postAvatars, set: ctrl.setPostAvatars)
         }
@@ -235,7 +240,7 @@ struct SettingsCatalog {
             default: front.changeSort(s.defaultSort)
             }
         }
-        b.toggle("Auto-hide read items in \"For You\"", "Hide posts you've marked/opened as read", s.autoHideReadForYou, set: ctrl.setAutoHideReadForYou)
+        b.toggle("Hide opened posts in \"For You\"", "Posts you've opened or marked read leave For You when you come back. Off: they stay", s.autoHideReadForYou, set: ctrl.setAutoHideReadForYou)
         b.custom("forYouDiscovery", title: "For You mix", search: "For You mix familiar discover new communities") {
             ForYouMixSlider(value: s.forYouDiscovery)
         }
@@ -282,7 +287,7 @@ struct SettingsCatalog {
             s.refreshFeedOnOpen, set: ctrl.setRefreshFeedOnOpen
         )
         b.toggle("\"New posts\" button", "Back on a feed that has newer posts, offer them with a button at the top. Off: pull down to refresh instead", s.newPostsPill, set: ctrl.setNewPostsPill)
-        b.toggle("Favorites on Home", "Your favorite communities and custom feeds as a row of chips on Home: tap one to show it there", s.favoritesOnHome, set: ctrl.setFavoritesOnHome)
+        b.toggle("Favorites on Home", "Pick your favorite communities and custom feeds from Home's title (▾) to show them right there", s.favoritesOnHome, set: ctrl.setFavoritesOnHome)
         b.toggle("Hide read posts", "Skip posts you've already read when your front page, For You and custom feeds load or refresh", s.hideReadPosts, set: ctrl.setHideReadPosts)
         if s.hideReadPosts {
             b.toggle("Also in subreddits", "Hide read posts when browsing a single subreddit too", s.hideReadInSubreddits, set: ctrl.setHideReadInSubreddits)
@@ -442,7 +447,20 @@ struct SettingsCatalog {
     private func appearance(_ b: RowBuilder) {
         b.section("Appearance")
         b.choice("Theme", value: s.themeMode, options: ThemeMode.allCases.map { PickOption(value: $0, label: themeLabel($0)) }, set: ctrl.setThemeMode)
-        b.custom("accent", title: "Accent color", search: "Accent color") { AccentPicker(selected: s.seedColor) }
+        b.custom("accent", title: "Accent color", search: "Accent color") {
+            AccentPicker(title: s.separateDarkColors ? "Light mode accent" : "Accent color", selected: s.seedColor, set: ctrl.setSeedColor)
+        }
+        // #356: dark mode can have an accent of its own.
+        b.toggle(
+            "Different accent in dark mode",
+            "Pick dark mode's accent on its own",
+            s.separateDarkColors, set: ctrl.setSeparateDarkColors
+        )
+        if s.separateDarkColors {
+            b.custom("darkAccent", title: "Dark mode accent", search: "Dark mode accent color separate different colours") {
+                AccentPicker(title: "Dark mode accent", selected: s.darkSeedColor, set: ctrl.setDarkSeedColor)
+            }
+        }
         b.custom("appIcon", title: "App icon", search: "App icon home screen colour") { AppIconRow(current: AppIcon.parse(s.appIcon)) }
         b.custom("fontSize", title: "Font size", search: "Font size text \(Int((s.textScale * 100).rounded()))% of normal") {
             FontSizeRow(scale: s.textScale)
@@ -512,7 +530,17 @@ struct SettingsCatalog {
                 : "Vote, Reply and the rest show when you tap a comment; the score stays by its time",
             s.commentButtonsOnTap, set: ctrl.setCommentButtonsOnTap
         )
-        b.toggle("Profile pictures in comments", "With the website sign-in: one more request per thread brings its commenters' pictures", s.commentAvatars, set: ctrl.setCommentAvatars)
+        // Pictures, the initial, or nothing beside commenters' names (#364, #369).
+        let pictureMode = s.commentAvatarsHidden ? 2 : s.commentAvatars ? 0 : 1
+        b.choice("Profile pictures in comments",
+                 pictureMode == 2 ? "Nothing beside commenters' names; the name moves left"
+                     : pictureMode == 1 ? "The commenter's initial in a coloured circle instead of their picture"
+                     : "Commenters' profile pictures beside their names. A few more Reddit requests per thread",
+                 value: pictureMode,
+                 options: [PickOption(value: 0, label: "Pictures"), PickOption(value: 1, label: "Initials"), PickOption(value: 2, label: "None")]) { v in
+            ctrl.setCommentAvatarsHidden(v == 2)
+            if v != 2 { ctrl.setCommentAvatars(v == 0) }
+        }
         // Glow (and on the thread's post too), the edge line it replaced, or nothing (#141).
         b.picker(
             "Mark what you voted on", value: !s.voteEdge ? 0 : s.voteGlow ? 1 : 2,
@@ -564,6 +592,7 @@ struct SettingsCatalog {
             b.toggle("Autoplay with sound", "Feed videos start with sound; tap the speaker to mute one", s.autoplaySound, set: ctrl.setAutoplaySound)
         }
         b.toggle("Open videos muted", "Full-screen videos start muted; tap the speaker for sound", s.viewerMuted, set: ctrl.setViewerMuted)
+        b.toggle("Open videos without controls", "Full-screen videos open showing just the video; tap it for the controls", s.viewerControlsHidden, set: ctrl.setViewerControlsHidden)
         b.toggle("Loop videos", "Full-screen videos start over at the end. Off: they stop, with a replay button. GIFs always loop", s.loopVideos, set: ctrl.setLoopVideos)
         b.toggle("Gallery carousel in feeds", "Galleries show a big image with the next ones beside it. Off: one image at a time", s.feedGalleryCarousel, set: ctrl.setFeedGalleryCarousel)
         b.toggle("Blur NSFW media", "Tap to reveal blurred images", s.blurNsfw, set: ctrl.setBlurNsfw)
@@ -595,6 +624,24 @@ struct SettingsCatalog {
                 InboxNotifications.registerPolling()
             }
         }
+        // Through the owner's own Cloudflare Worker (`InstantPush`), set up by its link.
+        let push = InstantPush.shared
+        if push.connected {
+            b.tile("Instant notifications", "On: your Cloudflare Worker checks Reddit every minute · Tap to turn off") {
+                Task {
+                    let off = await Overlays.alert("Turn off instant notifications?", message: "Ilay's background checks notify you again, as often as iOS allows.",
+                                                   buttons: [(title: "Cancel", role: .cancel, value: false), (title: "Turn off", role: .destructive, value: true)])
+                    if off == true { await push.disconnect() }
+                }
+            }
+            // Reddit's own notifications (the bell's list), website sign-in only.
+            for kind in InstantPush.RedditKind.allCases {
+                b.toggle("Reddit: \(kind.label)", kind == .upvotes ? "Reddit's own notifications too, checked every 5 minutes (website sign-in)" : nil,
+                         push.redditKinds.contains(kind.rawValue)) { push.setRedditKind(kind, $0) }
+            }
+        } else if let error = push.lastError {
+            b.info("Instant notifications", "Couldn't connect: \(error)")
+        }
         b.link("Notification activity", "What Ilay notified you about, what it couldn't, and why · Check now", .notificationActivity)
     }
 
@@ -602,16 +649,41 @@ struct SettingsCatalog {
 
     private func translation(_ b: RowBuilder) {
         b.section("Translation")
-        let languages = translateLanguages.filter { $0 != Translate.primary }
-            .map { PickOption(value: $0, label: Translate.languageName($0)) }
+        // A code typed before (pt-BR, yue…) stays in the list.
+        let codes = (translateLanguages + [s.translateSecondLanguage].filter { !$0.isEmpty }).uniqued().filter { $0 != Translate.primary }
+        let languages = codes
+            .map { PickOption(value: $0, label: Translate.languageName($0), subtitle: translateLanguages.contains($0) ? nil : $0) }
             .sorted { $0.label < $1.label }
+        let prompts = prompts
         b.picker(
             "Second language",
             s.translateSecondLanguage.isEmpty ? "Off: Translate offers your phone's language only" : "Translate also offers \(Translate.languageName(s.translateSecondLanguage))",
             value: s.translateSecondLanguage,
-            options: [PickOption(value: "", label: "Off")] + languages,
-            set: ctrl.setTranslateSecondLanguage
-        )
+            options: [PickOption(value: "", label: "Off")] + languages
+                + [PickOption(value: otherLanguage, label: "Other…", subtitle: "Type a language code, e.g. pt-BR, yue, zh-Hant")]
+        ) { picked in
+            guard picked == otherLanguage else { return ctrl.setTranslateSecondLanguage(picked) }
+            prompts.ask(TextPrompt(
+                title: "Language code",
+                hint: "e.g. pt-BR",
+                note: "A language code (ISO 639), with a region or script if you want one: pt-BR, es-MX, zh-Hant, yue."
+            ) { r in
+                guard case let .save(text) = r else { return }
+                guard let code = Translate.normalizeLanguageCode(text) else {
+                    return app.navigator.showSnackbar("\"\(text.trimmed)\" isn't a language code. Try one like pt-BR or yue.")
+                }
+                if code == Translate.primary { return app.navigator.showSnackbar("That's your phone's language: Translate always offers it.") }
+                app.settings.setTranslateSecondLanguage(code)
+                // The phone translates only its own list of languages: the rest go to the translation service.
+                Task {
+                    if await Translate.phoneCanTranslateInto(code) { return }
+                    let name = Translate.languageName(code)
+                    app.navigator.showSnackbar(await Translate.serviceReady()
+                        ? "Your phone can't translate into \(name): your translation service will."
+                        : "Your phone can't translate into \(name). Set up a translation service below for it.")
+                }
+            }, initial: translateLanguages.contains(s.translateSecondLanguage) ? "" : s.translateSecondLanguage)
+        }
         b.toggle("Auto-translate posts", "Posts in neither language open translated into your phone's", s.autoTranslate, set: ctrl.setAutoTranslate)
         b.picker(
             "Translation service", "For languages your phone can't translate", value: s.translateService,
@@ -627,7 +699,6 @@ struct SettingsCatalog {
             set: ctrl.setTranslateService
         )
         if s.translateService == "azure" {
-            let prompts = prompts
             b.tile("Azure Translator key", secure.azureKey ? "Key set — tap to change or remove" : "Add your Translator resource's key") {
                 prompts.ask(TextPrompt(
                     title: "Azure Translator key",
@@ -655,7 +726,6 @@ struct SettingsCatalog {
             }
         }
         if s.translateService == "deepl" {
-            let prompts = prompts
             b.tile("DeepL key", secure.deeplKey ? "Key set — tap to change or remove" : "Add your DeepL API key (deepl.com › API)") {
                 prompts.ask(TextPrompt(
                     title: "DeepL key",
@@ -673,6 +743,8 @@ struct SettingsCatalog {
                 })
             }
         }
+        // Translations already made: reopened threads show them at once, without asking the service again.
+        b.custom("clearTranslations", title: "Clear translation cache", search: "Clear translation cache saved translations") { ClearTranslationCacheRow() }
     }
 
     // MARK: - AI summaries
@@ -719,11 +791,29 @@ struct SettingsCatalog {
                 if case let .save(text) = r, !text.isBlank { app.settings.setAiModel(text.trimmed) }
             }, initial: current)
         }
+        // The built-in styles, your own prompts, and "New prompt…" (a custom style written there).
+        let style = SummaryPrompts.resolve(styleIndex: s.aiSummaryStyle, selectedId: s.aiSummaryPrompt, prompts: s.aiPrompts)
         b.picker(
-            "Summary style", value: min(max(s.aiSummaryStyle, 0), summaryStyleLabels.count - 1),
-            options: summaryStyleLabels.indices.map { PickOption(value: $0, label: summaryStyleLabels[$0]) },
-            enabled: secure.aiKey, set: ctrl.setAiSummaryStyle
-        )
+            "Summary style", value: style.id,
+            options: SummaryPrompts.builtIns.map { PickOption(value: $0.id, label: $0.name) }
+                + s.aiPrompts.map { PickOption(value: $0.id, label: $0.name, subtitle: "Your prompt") }
+                + [PickOption(value: newPromptChoice, label: "New prompt…", subtitle: "Write your own instructions")],
+            enabled: secure.aiKey
+        ) { picked in
+            if picked == newPromptChoice {
+                showNewPrompt()
+            } else if picked.hasPrefix(SummaryPrompt.builtInPrefix) {
+                ctrl.setAiSummaryStyle(Int(picked.dropFirst(SummaryPrompt.builtInPrefix.count)) ?? 1)
+            } else {
+                ctrl.setAiSummaryPrompt(picked)
+            }
+        }
+        // Your own summary prompts (and copies of the built-in ones), kept in backups.
+        b.tile(
+            "My prompts",
+            s.aiPrompts.isEmpty ? "Write your own summary styles, or copy and change a built-in one"
+                : "\(s.aiPrompts.count) prompt\(s.aiPrompts.count == 1 ? "" : "s") · add, edit or delete"
+        ) { showMyPrompts() }
         // A language chosen on another build stays selectable.
         let languages = summaryLanguages.contains { $0.0 == s.aiSummaryLanguage } ? summaryLanguages : summaryLanguages + [(s.aiSummaryLanguage, s.aiSummaryLanguage)]
         b.picker(
@@ -1005,15 +1095,18 @@ let homeAmber = Color(uiColor: UIColor { traits in
 })
 
 private struct AccentPicker: View {
+    var title = "Accent color"
     let selected: Int
+    /// Light mode's (or both modes') accent, or dark mode's own (#356).
+    let set: (Int) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Accent color")
+            Text(title)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 40), spacing: 10)], spacing: 10) {
                 ForEach(accentSwatches, id: \.argb) { swatch in
                     Button {
-                        app.settings.setSeedColor(swatch.argb)
+                        set(swatch.argb)
                     } label: {
                         Circle()
                             .fill(Color(argb: swatch.argb))
@@ -1168,6 +1261,25 @@ private struct ClearCacheRow: View {
             SettingLabel(title: "Clear cache", subtitle: bytes.map { "\($0 >> 20) MB of saved pages, images and videos" })
         }
         .task { bytes = await Self.cacheSize() }
+    }
+}
+
+/// Settings › Translation › Clear translation cache, with its size.
+private struct ClearTranslationCacheRow: View {
+    @State private var bytes: Int64?
+
+    var body: some View {
+        Button {
+            Task.detached { TranslationCache.shared.clear() }
+            bytes = 0
+            app.navigator.showSnackbar("Translation cache cleared")
+        } label: {
+            SettingLabel(
+                title: "Clear translation cache",
+                subtitle: bytes.map { "\(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)) of saved translations · threads you reopen show them at once" }
+            )
+        }
+        .task { bytes = await Task.detached { TranslationCache.shared.bytes() }.value }
     }
 }
 

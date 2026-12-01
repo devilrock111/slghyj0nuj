@@ -107,6 +107,32 @@ enum MediaUpload {
     }
 }
 
+/// Photos, GIFs and videos inside a text post's body, as the official app has them.
+/// Each is uploaded first (`uploadMediaAsset`) and stands in the body as
+/// `![img](assetId "caption")`; a body with any goes to Reddit as `richtext_json`,
+/// converted from Markdown by Reddit itself (`/api/convert_rte_body_format`), as PRAW
+/// does (`InlineMedia`, `Subreddit._convert_to_fancypants`).
+enum InlineMedia {
+    /// Reddit's element for the file: "gif", "video" or "img".
+    static func kind(mimeType: String) -> String {
+        mimeType == "image/gif" ? "gif" : mimeType.hasPrefix("video/") ? "video" : "img"
+    }
+
+    /// The file's line in the body (a block of its own).
+    static func markdown(kind: String, assetId: String, caption: String = "") -> String {
+        "![\(kind)](\(assetId) \"\(caption.replacingOccurrences(of: "\"", with: "'"))\")"
+    }
+
+    private static let pattern = Re(#"!\[(?:img|gif|video)\]\([A-Za-z0-9_/-]+(?:\s+"[^"]*")?\)"#)
+
+    /// Whether the body has an uploaded file in it (and so must go as richtext).
+    static func contains(_ body: String) -> Bool { pattern.firstMatch(body) != nil }
+
+    static func convertParams(_ markdown: String) -> [(String, String)] {
+        [("output_mode", "rtjson"), ("markdown_text", markdown)]
+    }
+}
+
 private let notFeedName = Re(#"[^a-z0-9_]+"#)
 
 /// Every Reddit endpoint the app uses. Parsing mirrors the Flutter build
@@ -845,10 +871,14 @@ final class RedditRepository: Sendable {
         nsfw: Bool = false,
         spoiler: Bool = false,
         sendReplies: Bool = true,
-        flair: Flair? = nil
+        flair: Flair? = nil,
+        /// A text post's body as Reddit's richtext (photos or videos in it), instead of `text`.
+        richtextJson: String? = nil
     ) async throws -> String {
         var data: Fields = [("api_type", "json"), ("sr", subreddit), ("title", title), ("kind", kind)]
-        if kind == "self" { data.append(("text", text ?? "")) }
+        if kind == "self" {
+            if let richtextJson { data.append(("richtext_json", richtextJson)) } else { data.append(("text", text ?? "")) }
+        }
         if kind == "link" || kind == "image" {
             data.append(("url", url ?? ""))
             if let text, !text.isEmpty { data.append(("text", text)) }
@@ -861,7 +891,8 @@ final class RedditRepository: Sendable {
         data.append(("spoiler", "\(spoiler)"))
         data.append(("sendreplies", "\(sendReplies)"))
         let res = try await client.post("/api/submit", data)
-        try throwIfErrors(res)
+        // Kept as Reddit's code too, so the composer can say it plainly and point at the field.
+        if let e = SubmitError.all(res).first { throw e }
         let id = res["json"]["data"]["id"].str()
         // Image posts are created asynchronously: Reddit answers with a
         // websocket URL, not the id. No errors means it was posted (treating it
@@ -905,7 +936,8 @@ final class RedditRepository: Sendable {
         // Images lease under their real format, without a filepath (#296, see MediaUpload).
         let type = mimeType.hasPrefix("video/") ? mimeType : MediaUpload.imageMimeType(bytes, fallback: mimeType)
         let name = MediaUpload.fileName(filename, mimeType: type)
-        let lease = try await client.post("/api/media/asset.json", MediaUpload.leaseParams(name, mimeType: type))
+        // The API host: the website's /api/media/asset.json refuses the website session (403).
+        let lease = try await client.postApi("/api/media/asset.json", MediaUpload.leaseParams(name, mimeType: type))
         let args = MediaUpload.uploadForm(lease)
         guard let action = args["action"].str() else { throw AppException("Could not get an upload lease.") }
         var form = MultipartForm()
@@ -923,6 +955,24 @@ final class RedditRepository: Sendable {
         // An image lease can come without its asset: the uploaded file's key is its media id.
         let assetId = lease["asset"]["asset_id"].str() ?? MediaUpload.xmlTag(xml, "Key") ?? ""
         return MediaAsset(url: location, assetId: assetId)
+    }
+
+    /// Uploads a photo, GIF or video for a text post's body; returns its line for the
+    /// body, its asset id and where it was uploaded (for the composer's preview).
+    func uploadInlineMedia(_ bytes: Data, filename: String, mimeType: String) async throws -> (line: String, assetId: String, url: String) {
+        let asset = try await uploadMediaAsset(bytes, filename: filename, mimeType: mimeType)
+        if asset.assetId.isEmpty { throw AppException("Reddit didn't take the file.") }
+        // Images lease under their real format (see `uploadMediaAsset`): a GIF by its bytes.
+        let type = mimeType.hasPrefix("video/") ? mimeType : MediaUpload.imageMimeType(bytes, fallback: mimeType)
+        return (InlineMedia.markdown(kind: InlineMedia.kind(mimeType: type), assetId: asset.assetId), asset.assetId, asset.url)
+    }
+
+    /// A Markdown body (with `InlineMedia` lines) as Reddit's richtext JSON, by Reddit's own converter.
+    func richtextJson(_ markdown: String) async throws -> String {
+        // The API host: www.reddit.com has no such endpoint (404) for the website session.
+        let res = try await client.postApi("/api/convert_rte_body_format", InlineMedia.convertParams(markdown))
+        guard let output = res["output"], output["document"].arr() != nil else { throw AppException("Reddit couldn't read the post's text.") }
+        return output.encoded()
     }
 
     func uploadImage(_ bytes: Data, filename: String, mimeType: String) async throws -> String {
@@ -1026,8 +1076,17 @@ final class RedditRepository: Sendable {
 
     // --- Gallery & video submission ---
 
-    /// Submits a gallery post from already-uploaded media ids (asset_ids).
-    func submitGalleryPost(_ subreddit: String, title: String, mediaIds: [String], text: String = "", nsfw: Bool = false, spoiler: Bool = false, sendReplies: Bool = true, flair: Flair? = nil) async throws {
+    /// One gallery image: its uploaded asset id, caption and optional link.
+    struct GalleryItem: Sendable {
+        var mediaId: String
+        var caption = ""
+        var link = ""
+    }
+
+    /// Submits a gallery post from already-uploaded media (asset_ids). Returns the new
+    /// post's id when Reddit sends it.
+    @discardableResult
+    func submitGalleryPost(_ subreddit: String, title: String, items: [GalleryItem], text: String = "", nsfw: Bool = false, spoiler: Bool = false, oc: Bool = false, sendReplies: Bool = true, flair: Flair? = nil) async throws -> String? {
         var body: JsonObject = [
             "sr": .string(subreddit),
             "submit_type": "subreddit",
@@ -1038,7 +1097,7 @@ final class RedditRepository: Sendable {
             "spoiler": .bool(spoiler),
             "nsfw": .bool(nsfw),
             "kind": "self",
-            "original_content": false,
+            "original_content": .bool(oc),
             "post_to_twitter": false,
             "sendreplies": .bool(sendReplies),
             "validate_on_submit": true,
@@ -1047,8 +1106,10 @@ final class RedditRepository: Sendable {
             body["flair_id"] = .string(flair.id)
             body["flair_text"] = .string(flair.text)
         }
-        body["items"] = .array(mediaIds.map { ["caption": "", "outbound_url": "", "media_id": .string($0)] })
-        try throwIfErrors(try await client.postJson("/api/submit_gallery_post.json", body.encoded()))
+        body["items"] = .array(items.map { ["caption": .string($0.caption), "outbound_url": .string($0.link), "media_id": .string($0.mediaId)] })
+        let res = try await client.postJson("/api/submit_gallery_post.json", body.encoded())
+        if let e = SubmitError.all(res).first { throw e }
+        return newPostId(res)
     }
 
     /// Submits a video (or video-gif) post from S3 urls returned by [uploadMediaAsset].
@@ -1066,7 +1127,7 @@ final class RedditRepository: Sendable {
         data.append(("spoiler", "\(spoiler)"))
         data.append(("sendreplies", "\(sendReplies)"))
         let res = try await client.post("/api/submit", data)
-        try throwIfErrors(res)
+        if let e = SubmitError.all(res).first { throw e }
         return res["json"]["data"]["id"].str() ?? ""
     }
 
@@ -1094,11 +1155,11 @@ final class RedditRepository: Sendable {
         try throwIfErrors(try await client.post("/api/multi\(multipath)", [("model", model.encoded()), ("multipath", multipath), ("api_type", "json")]))
     }
 
-    func deleteMultireddit(_ multipath: String) async throws { try await client.delete("/api/multi\(multipath)") }
+    func deleteMultireddit(_ multipath: String) async throws { try await client.delete("/api/multi\(multiPath(multipath))") }
 
     /// Renames / re-describes a custom feed, or makes it public or private (its communities stay).
     func updateMultireddit(_ multi: Multireddit, displayName: String, description: String, visibility: String) async throws {
-        let multipath = multi.path.trimmingEnd("/")
+        let multipath = multiPath(multi.path)
         let model: JsonElement = [
             "display_name": .string(displayName),
             "description_md": .string(description),
@@ -1116,13 +1177,14 @@ final class RedditRepository: Sendable {
         ]))
     }
 
+    /// Adds `subreddit` to a custom feed, in the form Reddit documents (#368).
     func addSubredditToMulti(_ multipath: String, subreddit: String) async throws {
-        let body: JsonElement = ["name": .string(subreddit)]
-        try await client.put("/api/multi\(multipath)/r/\(subreddit)", body.encoded())
+        let request = addToMultiRequest(multipath, subreddit: subreddit)
+        try throwIfErrors(try await client.putForm(request.path, request.form))
     }
 
     func removeSubredditFromMulti(_ multipath: String, subreddit: String) async throws {
-        try await client.delete("/api/multi\(multipath)/r/\(subreddit)")
+        try await client.delete("/api/multi\(multiPath(multipath))/r/\(multiSubreddit(subreddit))")
     }
 
     /// One private-message conversation (root + replies) by any
@@ -1131,4 +1193,20 @@ final class RedditRepository: Sendable {
         let json = try await client.get("/message/messages/\(id.removePrefix("t4_"))")
         return json["data"]["children"].arr()?.first.map { InboxItem.fromChild($0) }
     }
+}
+
+/// A custom feed's path as the multi API takes it, "/user/x/m/name": Reddit's own
+/// `path` ends in "/", and passed as it was, adding to a feed from its Manage screen
+/// went to ".../m/name//r/sub" and failed (#368).
+func multiPath(_ path: String) -> String { "/" + path.trimming("/") }
+
+/// A community's bare name for the multi API ("r/Android" → "Android").
+func multiSubreddit(_ name: String) -> String { name.removePrefix("r/").trimmed }
+
+/// PUT /api/multi/{multipath}/r/{srname}: its path and documented form (model = {"name": srname}).
+func addToMultiRequest(_ multipath: String, subreddit: String) -> (path: String, form: Fields) {
+    let path = multiPath(multipath)
+    let sr = multiSubreddit(subreddit)
+    let model: JsonElement = ["name": .string(sr)]
+    return ("/api/multi\(path)/r/\(sr)", [("model", model.encoded()), ("multipath", path), ("srname", sr), ("api_type", "json")])
 }

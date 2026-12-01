@@ -12,6 +12,35 @@ struct Release: Identifiable {
 /// 2.0 (the native app, with Reddit Home). Add the new release at the top
 /// with every release.
 let CHANGELOG = [
+    Release(version: "2.0.139", date: "Dec 1, 2026", highlights: [
+        "What's new now has a button for r/IlayFR, Ilay's own community: news, help and ideas (#372)",
+    ]),
+    Release(version: "2.0.138", date: "Dec 1, 2026", highlights: [
+        "Videos: when Reddit refuses a video's stream, the full-screen player plays its plain copy instead of an error, and errors say what really went wrong (#371)",
+        "Profile pictures in comments: Pictures, Initials or None (#369)",
+        "Home's menu: Dark mode and Hide read posts switches (#370)",
+        "Custom feeds: removing a community shows Undo",
+    ]),
+    Release(version: "2.0.137", date: "Dec 1, 2026", highlights: [
+        "New post: the community's rules while you write, a searchable community picker, Images (one or a gallery with captions), text on every post type, Preview, OC, a full draft per community, and Reddit's errors in plain words",
+        "Photos and videos inside a text post, and uploads with the website sign-in",
+        "AI: your own summary prompts; Translation: any language code, and translations kept on the phone",
+        "Inbox notifications go away once read (#366); Open videos without controls (#365); adding communities to custom feeds works again (#368)",
+        "The post page keeps the card's picture while its own loads",
+    ]),
+    Release(version: "2.0.136", date: "Nov 30, 2026", highlights: [
+        "Posts: the community name and icon now move from above the title into the top bar as you scroll (#348)",
+        "Different accent in dark mode (#356)",
+        "Quote is first in the edit menu, and closing a reply with only the quote doesn't ask to keep it (#363)",
+        "Appearance › Post flair: hide the flair chip on posts and the post page (#359)",
+        "Messages: grouped bubbles with the time inside, cleaner date pills and message bar (#358)",
+    ]),
+    Release(version: "2.0.135", date: "Nov 30, 2026", highlights: [
+        "Posts: the community name is shown once; as you scroll, it and its icon move up from above the title into the top bar (#348)",
+        "Pulling to refresh no longer folds the floating button (#346)",
+        "Side bar: its list fades under the status bar like the feeds (#347)",
+        "Comment corner roundness moved to Appearance › Comments, beside the sample thread (#349); the \"Default\" post style is now called \"Classic\" (#350)",
+    ]),
     Release(version: "2.0.134", date: "Nov 30, 2026", highlights: [
         "Home no longer opens a big gap under its title after you visit a profile",
         "Your profile (Home's ⋯) switches to the Profile tab instead of opening a second copy of it",

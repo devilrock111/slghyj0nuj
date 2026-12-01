@@ -99,7 +99,7 @@ struct PostDetailScreen: View {
                 dwell.start()
                 syncActions()
                 // Your own picture for your comments, a reply just posted included (#215).
-                if app.settings.value.commentAvatars { app.feed.loadMe() }
+                if app.settings.value.showsCommentPictures { app.feed.loadMe() }
                 await app.post.refreshAiKey()
             }
             .onAppear {
@@ -225,7 +225,8 @@ struct PostDetailScreen: View {
         CommentListView(
             content: ThreadListContent(
                 revision: vm.revision,
-                post: thread?.post ?? initialPost,
+                // The feed's picture and icon kept through the thread's load (no second load).
+                post: thread.map { $0.post.keepingShown(initialPost) } ?? initialPost,
                 fresh: thread != nil,
                 thread: thread,
                 loading: ui.loading,
@@ -253,16 +254,27 @@ struct PostDetailScreen: View {
         // While searching, the field has the bar (#341).
         if !searching, let community = thread?.post.subreddit ?? (subreddit == "_" ? nil : subreddit), !community.isEmpty {
             ToolbarItem(placement: .principal) {
+                let post = thread.map { $0.post.keepingShown(initialPost) } ?? initialPost
                 Button {
                     app.navigator.openSubreddit(community)
                 } label: {
-                    Text(thread.map { subredditName($0.post.subredditPrefixed) } ?? subredditName(subreddit))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                    HStack(spacing: 8) {
+                        // Settings › Subreddit icons (#343): Hidden, the name alone.
+                        let icons = app.settings.value
+                        if post != nil, !icons.subredditIconsHidden {
+                            LetterAvatar(name: community, size: 24, imageUrl: icons.subredditIcons ? post?.subredditIcon ?? headerModel.about?.iconUrl : nil)
+                        }
+                        Text(thread.map { subredditName($0.post.subredditPrefixed) } ?? subredditName(subreddit))
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the community")
+                // With the post shown, the community above its title moves up into the bar
+                // as the page scrolls (#348), so the name isn't in both places at rest.
+                .modifier(LiftedInIf(on: post != nil, model: headerModel))
             }
         }
         if !searching, let thread {

@@ -282,10 +282,9 @@ final class RedditNotifications: UserScoped {
             return n
         }
         remember(Self.seenKey, items.map(\.id))
-        // Opened on Reddit (its app, the site): the matching reply or mention reads as
-        // read in Ilay's Inbox too. Free: the list is already read.
-        let openedThere = items.filter { $0.clicked == true }.compactMap { $0.link.flatMap(Self.commentIdOf) }
-        if !openedThere.isEmpty { c.inbox.markReadFromReddit(openedThere) }
+        // Not passed on to Ilay's Inbox: Reddit's clicked flag reads true even for
+        // replies never opened (it marked a new one read), and replies on a busy
+        // thread often get no notification at all.
         return out
     }
 

@@ -98,7 +98,7 @@ enum PostDisplay: Int, CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .large: return "Default"
+        case .large: return "Classic" // was "Default" (#350)
         case .card: return "Cards"
         case .mini: return "Mini cards"
         case .calm: return "Calm"
@@ -272,6 +272,9 @@ struct Settings: Equatable, Sendable {
     var voteEdge = true // comments you voted on are marked in the vote's color
     var voteGlow = true // ...with a soft glow (and the thread's post too); false: the edge line (#141)
     var commentAvatars = true // commenters' profile pictures (website sign-in, #133)
+    var commentAvatarsHidden = false // no picture or initial at all beside commenters' names (#369)
+    /// Commenters' pictures are shown (and fetched): Pictures, not Initials or None (#369).
+    var showsCommentPictures: Bool { commentAvatars && !commentAvatarsHidden }
     var autoTranslate = false // posts in neither translation language open translated into the phone's
     var translateSecondLanguage = "" // language code Translate also offers ("" = none)
     var translateService = "openai" // for what the phone can't translate: "openai" (the AI key) or "azure"
@@ -286,6 +289,7 @@ struct Settings: Equatable, Sendable {
     var dimRead = true // read posts dim at all (#106); off: history is still kept, nothing fades
     var subredditIcons = true // cards show the subreddit's icon (else its first letter)
     var subredditIconsHidden = false // no community icon at all in posts' headers; the name moves left (#343)
+    var postFlairs = true // posts' flair chips on cards and the post page; off hides them (#359)
     var subredditPrefix = true // subreddit and user names show as "r/name" and "u/name" (else just "name", #97, #289); display only
     var postAvatars = false // the poster's picture on the subreddit icon (#270): one more request per page
     var sideBarUserPrefix = true // the side bar shows your name as "u/name" (else just "name", #167)
@@ -296,6 +300,9 @@ struct Settings: Equatable, Sendable {
     var swipeCommentStart: SwipeAction = .upvote
     var swipeCommentEnd: SwipeAction = .downvote
     var seedColor = Settings.defaultSeed // ARGB
+    // Dark mode's own accent (#356). Off: seedColor applies in both modes, as before.
+    var separateDarkColors = false
+    var darkSeedColor = Settings.defaultSeed // ARGB
     var blurNsfw = true
     var defaultSort: PostSort = .best
     var subredditSorts: [String: SubredditSort] = [:] // by lowercase name; overrides defaultSort there
@@ -361,6 +368,7 @@ struct Settings: Equatable, Sendable {
     var autoplayWifiOnly = false // ...only on an unmetered network (Wi-Fi); see AutoplayMode
     var autoplaySound = false // feed videos start unmuted (#23)
     var viewerMuted = false // full-screen videos start muted (#51)
+    var viewerControlsHidden = false // full-screen videos open with their controls hidden; a tap shows them (#365)
     var loopVideos = true // full-screen and Browse media videos start over at the end; off: they stop, with a replay button (#156). GIFs always loop
     var feedGalleryCarousel = true // galleries in feeds as a carousel (else one image at a time)
     var showApiUsage = false // show API usage instead of search on Posts screen
@@ -386,6 +394,8 @@ struct Settings: Equatable, Sendable {
     var backScrollsToTop = true // back on the Posts tab scrolls the feed to top
     var aiModel = "gpt-5.4-mini" // OpenAI(-compatible) model id for summaries
     var aiSummaryStyle = 1 // index into SummaryStyle (Key points)
+    var aiPrompts: [SummaryPrompt] = [] // the user's own summary prompts (Settings › AI › My prompts)
+    var aiSummaryPrompt = "" // id of the own prompt summaries use; "" = the built-in aiSummaryStyle
     var aiSummaryLanguage = "" // English name of the language summaries are written in; "" = the thread's own
     var aiMaxChars = 100_000 // max thread text sent to the model
     var aiUseCustomUrl = false // use a custom API base URL
@@ -408,6 +418,10 @@ enum ReadDim: Hashable, Sendable { case off, card, text }
 
 extension Settings {
     var readDim: ReadDim { !dimRead ? .off : dimReadTextOnly ? .text : .card }
+
+    /// The accent in light or `dark` mode (#356): dark mode's own when "Different accent in
+    /// dark mode" is on; otherwise one accent for both, as before.
+    func accentSeed(dark: Bool) -> Int { dark && separateDarkColors ? darkSeedColor : seedColor }
 
     /// The Posts tab's feed key: the frontpage, or r/all with `postsTabAll`.
     var postsTabKey: String { postsTabAll ? "all" : "" }

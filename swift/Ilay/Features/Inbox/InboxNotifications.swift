@@ -23,6 +23,9 @@ import UserNotifications
     static let targetPost = "post"
     static let targetMessage = "message"
     static let targetApp = "app"
+    // One of Reddit's own notifications, forwarded by the instant-notifications Worker.
+    static let targetLink = "link"
+    static let extraLink = "ilay.inbox.link"
 
     /// The delegate must be set, and the task registered, before launch finishes.
     /// Once, from `IlayApp.init` (registering twice would crash).
@@ -42,7 +45,8 @@ import UserNotifications
                         return
                     }
                     registerPolling() // A request runs once: ask for the next one.
-                    if inbox { _ = await app.inbox.pollInbox(notify: true) }
+                    // With instant notifications running, the Worker notifies: this only keeps count.
+                    if inbox { _ = await app.inbox.pollInbox(notify: !(await InstantPush.shared.healthy())) }
                     if digest { _ = await app.digest.refreshIfStale() }
                     // Success anyway unless time ran out; we retry next tick.
                     task.setTaskCompleted(success: !Task.isCancelled)
@@ -80,6 +84,29 @@ import UserNotifications
         }
         let request = UNNotificationRequest(identifier: "inbox_\(item.fullname)", content: content, trigger: nil)
         return (try? await UNUserNotificationCenter.current().add(request)) != nil
+    }
+
+    /// Takes down the notifications of `fullnames`: read in Ilay, or found read when the
+    /// inbox loaded (#366). The Cloudflare Worker's pushes carry the same identifier
+    /// (their apns-collapse-id), so they go too.
+    static func clear(_ fullnames: [String]) {
+        if fullnames.isEmpty { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: fullnames.map { "inbox_\($0)" })
+    }
+
+    /// Takes down every inbox notification but `unread`'s (all of them when it's empty):
+    /// read since, in Ilay or elsewhere (#366).
+    static func clearAllBut(_ unread: [String]) async {
+        let center = UNUserNotificationCenter.current()
+        let shown = await center.deliveredNotifications().map(\.request.identifier)
+        let stale = idsToClear(shown, unread: unread)
+        if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
+    }
+
+    /// Of the shown notifications `shown`, the inbox ones not for an item in `unread`.
+    nonisolated static func idsToClear(_ shown: [String], unread: [String]) -> [String] {
+        let keep = Set(unread.map { "inbox_\($0)" })
+        return shown.filter { $0.hasPrefix("inbox_") && !keep.contains($0) }
     }
 
     /// "15 minutes", "1 hour"…

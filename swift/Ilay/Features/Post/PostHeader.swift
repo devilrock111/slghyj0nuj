@@ -18,12 +18,55 @@ struct PostHeaderTranslate: Equatable {
 @MainActor @Observable final class PostHeaderModel {
     var about: Subreddit?
     var joinedOverride: Bool?
+    /// How far the community line above the title has gone up into the bar (#348): 0 at
+    /// rest, 1 once it's scrolled under the bar (set by the thread's list as it scrolls).
+    var lift: CGFloat = 0
     @ObservationIgnored private var requested = false
 
     func load(_ subreddit: String) async {
         if requested { return }
         requested = true
         about = try? await app.repository.getSubredditAbout(subreddit)
+    }
+}
+
+/// The header's copy of the community (#348): fades, rises and (`shrink`) gets smaller as
+/// the bar's comes in. Only this modifier redraws as the page scrolls, not the header.
+struct LiftedAway: ViewModifier {
+    let model: PostHeaderModel
+    var shrink: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let p = model.lift
+        content
+            .scaleEffect(1 - shrink * p, anchor: .leading)
+            .offset(y: -10 * p)
+            .opacity(1 - p)
+    }
+}
+
+/// The bar's copy of the community (#348): nothing at rest, then rising and growing into
+/// place as the header's goes up.
+struct LiftedIn: ViewModifier {
+    let model: PostHeaderModel
+
+    func body(content: Content) -> some View {
+        let p = model.lift
+        content
+            .scaleEffect(0.85 + 0.15 * p, anchor: .center)
+            .offset(y: (1 - p) * 12)
+            .opacity(p)
+            .allowsHitTesting(p > 0.5)
+    }
+}
+
+/// `LiftedIn` when there's a header to come from (no post yet: the plain title).
+struct LiftedInIf: ViewModifier {
+    let on: Bool
+    let model: PostHeaderModel
+
+    func body(content: Content) -> some View {
+        if on { content.modifier(LiftedIn(model: model)) } else { content }
     }
 }
 
@@ -54,7 +97,8 @@ struct PostHeaderView: View {
             community
             PostTitleText(title: post.title)
                 .padding(.top, 14)
-            if let flair = post.linkFlair { FlairChip(flair: flair).padding(.top, 8) }
+            // Settings › Post flair off (#359): none on the post page either.
+            if let flair = post.linkFlair, app.settings.value.postFlairs { FlairChip(flair: flair).padding(.top, 8) }
             if let from = post.crosspostFrom {
                 // A tap opens the original post and its comments (#100).
                 Button {
@@ -136,7 +180,10 @@ struct PostHeaderView: View {
                 Button {
                     nav.openSubreddit(post.subreddit)
                 } label: {
-                    LetterAvatar(name: post.subreddit, size: 40, imageUrl: icons.subredditIcons ? model.about?.iconUrl ?? post.subredditIcon : nil)
+                    LetterAvatar(name: post.subreddit, size: 40, imageUrl: icons.subredditIcons ? post.subredditIcon ?? model.about?.iconUrl : nil)
+                        // It goes up into the bar as the page scrolls (#348); the poster's
+                        // picture on it stays with the post.
+                        .modifier(LiftedAway(model: model, shrink: 0.35))
                         // The poster's picture on the community's, as on the cards (#306).
                         .overlay(alignment: .bottomTrailing) {
                             if icons.postAvatars {
@@ -157,6 +204,7 @@ struct PostHeaderView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
+                .modifier(LiftedAway(model: model))
                 HStack(spacing: 6) {
                     Button {
                         nav.openUser(post.author)
@@ -345,15 +393,23 @@ private struct PostMediaView: View {
         // Settings › Corner roundness (#283), as in the feed.
         let factor = app.settings.value.cornerRoundness.factor
         let radius = scaleCorner(16, factor)
+        // The picture its card showed (still in memory, at the card's size), drawn while
+        // the post's own loads: no blank and no visible second load. A Home card's is at
+        // another URL than the post's, so it's never the same cache entry.
+        let standIn: URL? = {
+            guard let shown: Post = NavCache.get(p.id) else { return nil }
+            let urls = [shown.previewMedUrl, shown.previewUrl, shown.gallery.first?.url, shown.type == .image || shown.type == .gif ? shown.url : nil]
+            return urls.lazy.compactMap { $0.flatMap(URL.init(string:)) }.first { ImageLoader.shared.cachedAnySize(url: $0) != nil }
+        }()
         if p.type == .selfPost {
             EmptyView()
         } else if p.type == .gallery, !p.gallery.isEmpty {
             // A spoiler / NSFW gallery covers each image, so it still swipes (#165).
             Group {
                 if p.gallery.count > 1 {
-                    GalleryM3Carousel(images: p.gallery, title: p.title, cover: blur ? label : nil, revealKey: p.id, radius: scaleCorner(28, factor))
+                    GalleryM3Carousel(images: p.gallery, title: p.title, cover: blur ? label : nil, revealKey: p.id, placeholder: standIn, radius: scaleCorner(28, factor))
                 } else {
-                    GalleryCarousel(images: p.gallery, title: p.title, radius: radius, cover: blur ? label : nil, revealKey: p.id)
+                    GalleryCarousel(images: p.gallery, title: p.title, radius: radius, cover: blur ? label : nil, revealKey: p.id, placeholder: standIn)
                 }
             }
             .padding(.bottom, 12)
@@ -370,7 +426,7 @@ private struct PostMediaView: View {
                     } label: {
                         ZStack {
                             Color(.secondarySystemFill)
-                            RemoteImage(url: URL(string: preview))
+                            RemoteImage(url: URL(string: preview)) { StandInImage(url: standIn) }
                         }
                         .aspectRatio(aspect, contentMode: .fit)
                         .clipShape(.rect(cornerRadius: radius))
@@ -416,7 +472,7 @@ private struct PostMediaView: View {
                 } label: {
                     ZStack {
                         Color(.secondarySystemFill)
-                        if let url { RemoteImage(url: URL(string: url), animated: p.type == .gif) }
+                        if let url { RemoteImage(url: URL(string: url), animated: p.type == .gif) { StandInImage(url: standIn) } }
                         if p.type == .video {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 30))

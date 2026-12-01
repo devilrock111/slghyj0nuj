@@ -1,6 +1,7 @@
 package com.bennybar.luli_for_reddit.settings
 
 import com.bennybar.luli_for_reddit.ui.SearchIcon
+import com.bennybar.luli_for_reddit.feature.post.SummaryPrompt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.rounded.CalendarViewDay
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.bennybar.luli_for_reddit.data.PostSort
@@ -108,13 +110,16 @@ enum class TopBarMenuItem(val id: String, val label: String, val icon: ImageVect
     BROWSE_MEDIA("browseMedia", "Browse media", Icons.Outlined.VideoLibrary),
     LAYOUT("layout", "Layout", Icons.Outlined.ViewAgenda),
     AUTOPLAY("autoplay", "Autoplay media", Icons.Outlined.PlayCircleOutline),
+    // Quick switches for two settings people flip often (#370).
+    DARK_MODE("darkMode", "Dark mode", Icons.Rounded.DarkMode),
+    HIDE_READ("hideRead", "Hide read posts", Icons.Rounded.VisibilityOff),
     ;
 
     companion object {
         /** Each mode's panel as it was before #108. The Full bar has search in the bar itself (#78). */
         fun defaults(mode: TopBarMode): List<TopBarMenuItem> = when (mode) {
-            TopBarMode.EXPANDABLE -> listOf(SEARCH, NEW_POST, SETTINGS, BROWSE_MEDIA, LAYOUT, AUTOPLAY)
-            TopBarMode.FULL -> listOf(PROFILE, SETTINGS, BROWSE_MEDIA, LAYOUT, AUTOPLAY)
+            TopBarMode.EXPANDABLE -> listOf(SEARCH, NEW_POST, SETTINGS, BROWSE_MEDIA, LAYOUT, AUTOPLAY, DARK_MODE, HIDE_READ)
+            TopBarMode.FULL -> listOf(PROFILE, SETTINGS, BROWSE_MEDIA, LAYOUT, AUTOPLAY, DARK_MODE, HIDE_READ)
         }
 
         fun prefsKey(mode: TopBarMode) = if (mode == TopBarMode.EXPANDABLE) "topBarMenuExpandable" else "topBarMenuFull"
@@ -177,7 +182,7 @@ enum class ThreadFabPosition(val label: String) {
 
 /** How posts are laid out in feeds. Persisted by index (`postDisplay`). */
 enum class PostDisplay(val label: String, val icon: ImageVector) {
-    LARGE("Default", Icons.Outlined.ViewAgenda),
+    LARGE("Classic", Icons.Outlined.ViewAgenda), // was "Default" (#350): no longer the default; stored by index
     CARD("Cards", Icons.Rounded.CalendarViewDay),
     MINI("Mini cards", Icons.AutoMirrored.Rounded.ViewList),
     CALM("Calm", Icons.Rounded.Spa),
@@ -242,6 +247,7 @@ data class Settings(
     val voteEdge: Boolean = true, // comments you voted on are marked in the vote's color
     val voteGlow: Boolean = true, // ...with a soft glow (and the thread's post too); false: the edge line (#141)
     val commentAvatars: Boolean = true, // commenters' profile pictures (website sign-in, #133)
+    val commentAvatarsHidden: Boolean = false, // no picture or initial at all beside commenters' names (#369)
     val autoTranslate: Boolean = false, // posts in neither translation language open translated into the phone's
     val translateSecondLanguage: String = "", // language code Translate also offers ("" = none)
     val translateService: String = "openai", // for what the phone can't translate: "openai" (the AI key) or "azure"
@@ -256,6 +262,7 @@ data class Settings(
     val dimReadTextOnly: Boolean = false, // read posts: dim only title / text (images stay bright), else the whole card
     val dimRead: Boolean = true, // read posts dim at all (#106); off: history is still kept, nothing fades
     val subredditIcons: Boolean = true, // cards show the subreddit's icon (else its first letter)
+    val postFlairs: Boolean = true, // posts' flair chips on cards and the post page; off hides them (#359)
     val subredditIconsHidden: Boolean = false, // no community icon at all in posts' headers; the name moves left (#343)
     val postAvatars: Boolean = false, // the poster's picture on the subreddit icon (#270): one more request per page
     val subredditPrefix: Boolean = true, // subreddit and user names show as "r/name" and "u/name" (else just "name", #97, #289); display only
@@ -268,6 +275,11 @@ data class Settings(
     val swipeCommentEnd: SwipeAction = SwipeAction.DOWNVOTE,
     val seedColor: Long = DEFAULT_SEED, // ARGB
     val customSeedColor: Long? = null, // ARGB: the last colour picked with "Custom" (#84), kept for its swatch
+    // Dark mode's own colours (#356). Off: the colours above apply in both modes, as before.
+    val separateDarkColors: Boolean = false,
+    val darkUseDynamicColor: Boolean = false,
+    val darkPaletteStyle: PaletteStyle = PaletteStyle.TONAL_SPOT,
+    val darkSeedColor: Long = DEFAULT_SEED, // ARGB
     val blurNsfw: Boolean = true,
     val miniThumbDirectFullscreen: Boolean = false,
     val forceShowHidden: Boolean = false,
@@ -336,6 +348,7 @@ data class Settings(
     val autoplayWifiOnly: Boolean = false, // ...only on an unmetered network (Wi-Fi); see [autoplayMode]
     val autoplaySound: Boolean = false, // feed videos start unmuted (#23)
     val viewerMuted: Boolean = false, // full-screen videos start muted (#51)
+    val viewerControlsHidden: Boolean = false, // full-screen videos open with their controls hidden; a tap shows them (#365)
     val loopVideos: Boolean = true, // full-screen and Browse media videos start over at the end; off: they stop, with a replay button (#156). GIFs always loop
     val feedGalleryCarousel: Boolean = true, // galleries in feeds as the M3 carousel (else one image at a time)
     val showApiUsage: Boolean = false, // show API usage instead of search on Posts screen
@@ -370,6 +383,8 @@ data class Settings(
     val backLeavesApp: Boolean = false, // back on Posts, with nothing left to do, leaves the app (#206)
     val aiModel: String = "gpt-5.4-mini", // OpenAI(-compatible) model id for summaries
     val aiSummaryStyle: Int = 1, // index into SummaryStyle (Key points)
+    val aiPrompts: List<SummaryPrompt> = emptyList(), // the user's own summary prompts (Settings › AI › My prompts)
+    val aiSummaryPrompt: String = "", // id of the own prompt summaries use; "" = the built-in aiSummaryStyle
     val aiSummaryLanguage: String = "", // English name of the language summaries are written in; "" = the thread's own
     val aiMaxChars: Int = 100_000, // max thread text sent to the model
     val aiUseCustomUrl: Boolean = false, // use a custom API base URL
@@ -381,6 +396,17 @@ data class Settings(
         const val DEFAULT_SEED: Long = 0xFF6750A4
     }
 }
+
+/** The colour choices that make a scheme: wallpaper colours or an accent, through a palette style. */
+data class ColorChoice(val useDynamicColor: Boolean, val seedColor: Long, val paletteStyle: PaletteStyle)
+
+/**
+ * The colours in effect in light or [dark] mode (#356): dark mode's own set when
+ * "Different colours in dark mode" is on; otherwise one set for both, as before.
+ */
+fun Settings.colorChoice(dark: Boolean): ColorChoice =
+    if (dark && separateDarkColors) ColorChoice(darkUseDynamicColor, darkSeedColor, darkPaletteStyle)
+    else ColorChoice(useDynamicColor, seedColor, paletteStyle)
 
 /** Calm comment rows instead of cards. */
 val Settings.calmComments: Boolean
@@ -398,3 +424,6 @@ fun Settings.topBarMenu(mode: TopBarMode): List<TopBarMenuEntry> =
 
 /** The Posts tab's feed key: the frontpage, or r/all with [Settings.postsTabAll]. */
 val Settings.postsTabKey: String get() = if (postsTabAll) "all" else ""
+
+/** Commenters' pictures are shown (and fetched): Pictures, not Initials or None (#369). */
+val Settings.showsCommentPictures: Boolean get() = commentAvatars && !commentAvatarsHidden

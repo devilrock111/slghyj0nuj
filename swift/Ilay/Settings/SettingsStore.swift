@@ -30,6 +30,7 @@ final class SettingsStore {
         s.voteEdge = b("voteEdge", s.voteEdge)
         s.voteGlow = b("voteGlow", s.voteGlow)
         s.commentAvatars = b("commentAvatars", s.commentAvatars)
+        s.commentAvatarsHidden = b("commentAvatarsHidden", s.commentAvatarsHidden)
         s.autoTranslate = b("autoTranslate", s.autoTranslate)
         s.translateSecondLanguage = p.getString("translateSecondLanguage") ?? s.translateSecondLanguage
         s.translateService = p.getString("translateService") ?? s.translateService
@@ -44,6 +45,7 @@ final class SettingsStore {
         s.dimRead = b("dimRead", s.dimRead)
         s.subredditIcons = b("subredditIcons", s.subredditIcons)
         s.subredditIconsHidden = b("subredditIconsHidden", s.subredditIconsHidden)
+        s.postFlairs = b("postFlairs", s.postFlairs)
         s.subredditPrefix = b("subredditPrefix", s.subredditPrefix)
         s.postAvatars = b("postAvatars", s.postAvatars)
         s.sideBarUserPrefix = b("sideBarUserPrefix", s.sideBarUserPrefix)
@@ -53,6 +55,8 @@ final class SettingsStore {
         s.swipeCommentStart = SwipeAction.parse(p.getString("swipeCommentStart"), .upvote)
         s.swipeCommentEnd = SwipeAction.parse(p.getString("swipeCommentEnd"), .downvote)
         s.seedColor = p.getLong("seedColor").map { $0 & 0xFFFF_FFFF } ?? s.seedColor
+        s.separateDarkColors = b("separateDarkColors", s.separateDarkColors)
+        s.darkSeedColor = p.getLong("darkSeedColor").map { $0 & 0xFFFF_FFFF } ?? s.darkSeedColor
         s.blurNsfw = b("blurNsfw", s.blurNsfw)
         s.defaultSort = idx("defaultSort", s.defaultSort)
         for row in p.getStringList("subredditSorts") ?? [] {
@@ -120,6 +124,7 @@ final class SettingsStore {
         s.autoplayWifiOnly = b("autoplayWifiOnly", s.autoplayWifiOnly)
         s.autoplaySound = b("autoplaySound", s.autoplaySound)
         s.viewerMuted = b("viewerMuted", s.viewerMuted)
+        s.viewerControlsHidden = b("viewerControlsHidden", s.viewerControlsHidden)
         s.loopVideos = b("loopVideos", s.loopVideos)
         s.feedGalleryCarousel = b("feedGalleryCarousel", s.feedGalleryCarousel)
         s.showApiUsage = b("showApiUsage", s.showApiUsage)
@@ -153,6 +158,8 @@ final class SettingsStore {
         s.backScrollsToTop = b("backScrollsToTop", s.backScrollsToTop)
         s.aiModel = p.getString("aiModel") ?? s.aiModel
         s.aiSummaryStyle = p.getInt("aiSummaryStyle") ?? s.aiSummaryStyle
+        s.aiPrompts = SummaryPrompts.parse(p.getString(SummaryPrompts.prefsKey))
+        s.aiSummaryPrompt = p.getString(SummaryPrompts.selectedKey) ?? s.aiSummaryPrompt
         s.aiSummaryLanguage = p.getString("aiSummaryLanguage") ?? s.aiSummaryLanguage
         s.aiMaxChars = p.getInt("aiMaxChars") ?? s.aiMaxChars
         s.aiUseCustomUrl = b("aiUseCustomUrl", s.aiUseCustomUrl)
@@ -179,6 +186,14 @@ final class SettingsStore {
     func setThemeMode(_ v: ThemeMode) { p.setInt("themeMode", v.rawValue); set { $0.themeMode = v } }
     func setAmoled(_ v: Bool) { p.setBool("amoled", v); set { $0.amoled = v } }
     func setSeedColor(_ argb: Int) { p.setLong("seedColor", argb); set { $0.seedColor = argb } }
+    /// "Different accent in dark mode" (#356). Turned on the first time, dark mode starts
+    /// from the current accent, so nothing changes until one is picked for it.
+    func setSeparateDarkColors(_ v: Bool) {
+        if v && p.getLong("darkSeedColor") == nil { setDarkSeedColor(value.seedColor) }
+        p.setBool("separateDarkColors", v)
+        set { $0.separateDarkColors = v }
+    }
+    func setDarkSeedColor(_ argb: Int) { p.setLong("darkSeedColor", argb); set { $0.darkSeedColor = argb } }
     func setBlurNsfw(_ v: Bool) { p.setBool("blurNsfw", v); set { $0.blurNsfw = v } }
     func setDefaultSort(_ v: PostSort) { p.setInt("defaultSort", v.rawValue); set { $0.defaultSort = v } }
 
@@ -274,6 +289,7 @@ final class SettingsStore {
     }
     func setSubredditIcons(_ v: Bool) { p.setBool("subredditIcons", v); set { $0.subredditIcons = v } }
     func setSubredditIconsHidden(_ v: Bool) { p.setBool("subredditIconsHidden", v); set { $0.subredditIconsHidden = v } }
+    func setPostFlairs(_ v: Bool) { p.setBool("postFlairs", v); set { $0.postFlairs = v } }
     func setSubredditPrefix(_ v: Bool) { p.setBool("subredditPrefix", v); set { $0.subredditPrefix = v } }
     func setPostAvatars(_ v: Bool) { p.setBool("postAvatars", v); set { $0.postAvatars = v } }
     func setSideBarUserPrefix(_ v: Bool) { p.setBool("sideBarUserPrefix", v); set { $0.sideBarUserPrefix = v } }
@@ -298,6 +314,7 @@ final class SettingsStore {
     func setVoteEdge(_ v: Bool) { p.setBool("voteEdge", v); set { $0.voteEdge = v } }
     func setVoteGlow(_ v: Bool) { p.setBool("voteGlow", v); set { $0.voteGlow = v } }
     func setCommentAvatars(_ v: Bool) { p.setBool("commentAvatars", v); set { $0.commentAvatars = v } }
+    func setCommentAvatarsHidden(_ v: Bool) { p.setBool("commentAvatarsHidden", v); set { $0.commentAvatarsHidden = v } }
     func setAutoTranslate(_ v: Bool) { p.setBool("autoTranslate", v); set { $0.autoTranslate = v } }
     func setTranslateSecondLanguage(_ v: String) { p.setString("translateSecondLanguage", v); set { $0.translateSecondLanguage = v } }
     func setTranslateService(_ v: String) { p.setString("translateService", v); set { $0.translateService = v } }
@@ -328,6 +345,7 @@ final class SettingsStore {
     }
     func setAutoplaySound(_ v: Bool) { p.setBool("autoplaySound", v); set { $0.autoplaySound = v } }
     func setViewerMuted(_ v: Bool) { p.setBool("viewerMuted", v); set { $0.viewerMuted = v } }
+    func setViewerControlsHidden(_ v: Bool) { p.setBool("viewerControlsHidden", v); set { $0.viewerControlsHidden = v } }
     func setLoopVideos(_ v: Bool) { p.setBool("loopVideos", v); set { $0.loopVideos = v } }
     func setFeedGalleryCarousel(_ v: Bool) { p.setBool("feedGalleryCarousel", v); set { $0.feedGalleryCarousel = v } }
     func setShowApiUsage(_ v: Bool) { p.setBool("showApiUsage", v); set { $0.showApiUsage = v } }
@@ -369,7 +387,29 @@ final class SettingsStore {
     func setNavOutline(_ v: Bool) { p.setBool("navOutline", v); set { $0.navOutline = v } }
     func setBackScrollsToTop(_ v: Bool) { p.setBool("backScrollsToTop", v); set { $0.backScrollsToTop = v } }
     func setAiModel(_ v: String) { p.setString("aiModel", v); set { $0.aiModel = v } }
-    func setAiSummaryStyle(_ v: Int) { p.setInt("aiSummaryStyle", v); set { $0.aiSummaryStyle = v } }
+    /// A built-in style; it replaces an own prompt in use.
+    func setAiSummaryStyle(_ v: Int) {
+        p.setInt("aiSummaryStyle", v)
+        p.setString(SummaryPrompts.selectedKey, "")
+        set {
+            $0.aiSummaryStyle = v
+            $0.aiSummaryPrompt = ""
+        }
+    }
+
+    /// One of the own prompts (by id) for summaries.
+    func setAiSummaryPrompt(_ id: String) { p.setString(SummaryPrompts.selectedKey, id); set { $0.aiSummaryPrompt = id } }
+
+    /// The own prompts; one in use that's gone hands back to the built-in style.
+    func setAiPrompts(_ v: [SummaryPrompt]) {
+        p.setString(SummaryPrompts.prefsKey, SummaryPrompts.encode(v))
+        let keeps = v.contains { $0.id == value.aiSummaryPrompt }
+        if !keeps { p.setString(SummaryPrompts.selectedKey, "") }
+        set {
+            $0.aiPrompts = v
+            if !keeps { $0.aiSummaryPrompt = "" }
+        }
+    }
     func setAiSummaryLanguage(_ v: String) { p.setString("aiSummaryLanguage", v); set { $0.aiSummaryLanguage = v } }
     func setAiMaxChars(_ v: Int) { p.setInt("aiMaxChars", v); set { $0.aiMaxChars = v } }
     func setAiUseCustomUrl(_ v: Bool) { p.setBool("aiUseCustomUrl", v); set { $0.aiUseCustomUrl = v } }

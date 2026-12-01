@@ -27,6 +27,8 @@ final class ImageLoader: @unchecked Sendable {
     }
 
     private let memory = NSCache<NSString, UIImage>()
+    /// A URL's latest still decode's `memory` key, whatever its size (see `cachedAnySize`).
+    private let latest = NSCache<NSString, NSString>()
     private let directory: URL
     private let diskLimit: Int64
     private let session: URLSession
@@ -63,6 +65,13 @@ final class ImageLoader: @unchecked Sendable {
         memory.object(forKey: Self.key(url, maxPixelSize, animated) as NSString)
     }
 
+    /// `url` as it's in memory at whichever size it was last decoded: a picture just on
+    /// screen elsewhere (its feed card's), drawn as a stand-in where it's wanted at another size.
+    func cachedAnySize(url: URL) -> UIImage? {
+        guard let key = latest.object(forKey: url.absoluteString as NSString) else { return nil }
+        return memory.object(forKey: key)
+    }
+
     /// `url` decoded to fit `maxPixelSize` on its longest side (0: full size). The
     /// first frame unless `animated`; an animated result has `UIImage.images` set
     /// and needs a `UIImageView` (see `RemoteImage`). nil if it failed or was cancelled.
@@ -75,10 +84,12 @@ final class ImageLoader: @unchecked Sendable {
             guard !Task.isCancelled else { return nil }
             guard let image else {
                 // Not an image after all (an error page served as 200): don't keep it.
-                try? FileManager.default.removeItem(at: file)
+                // (Never a file of the app's own, outside the cache.)
+                if !url.isFileURL { try? FileManager.default.removeItem(at: file) }
                 return nil
             }
             memory.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
+            if !animated { latest.setObject(key as NSString, forKey: url.absoluteString as NSString) }
             return image
         }
     }
@@ -94,12 +105,16 @@ final class ImageLoader: @unchecked Sendable {
     /// Settings → Clear cache. Files in use by a running decode are simply fetched again next time.
     func clearAll() {
         memory.removeAllObjects()
+        latest.removeAllObjects()
         lock.withLock { diskBytes = 0 }
         try? FileManager.default.removeItem(at: directory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    func clearMemory() { memory.removeAllObjects() }
+    func clearMemory() {
+        memory.removeAllObjects()
+        latest.removeAllObjects()
+    }
 
     // MARK: - Flights
 
@@ -146,6 +161,8 @@ final class ImageLoader: @unchecked Sendable {
     // MARK: - Disk
 
     private func fileForImage(_ url: URL) async -> URL? {
+        // A file on the phone (a post draft's picked photo): decoded where it is.
+        if url.isFileURL { return FileManager.default.fileExists(atPath: url.path) ? url : nil }
         let file = directory.appending(path: Self.fileName(url))
         if FileManager.default.fileExists(atPath: file.path) {
             // The modification date is the last use: what the size limit evicts by.

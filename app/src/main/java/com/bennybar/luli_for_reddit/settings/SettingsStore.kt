@@ -4,6 +4,8 @@ import com.bennybar.luli_for_reddit.core.Analytics
 import com.bennybar.luli_for_reddit.core.storage.Prefs
 import com.bennybar.luli_for_reddit.data.PostSort
 import com.bennybar.luli_for_reddit.data.TopTime
+import com.bennybar.luli_for_reddit.feature.post.SummaryPrompt
+import com.bennybar.luli_for_reddit.feature.post.SummaryPrompts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -35,6 +37,7 @@ class SettingsStore(private val p: Prefs) {
             voteEdge = b("voteEdge", d.voteEdge),
             voteGlow = b("voteGlow", d.voteGlow),
             commentAvatars = b("commentAvatars", d.commentAvatars),
+            commentAvatarsHidden = b("commentAvatarsHidden", d.commentAvatarsHidden),
             autoTranslate = b("autoTranslate", d.autoTranslate),
             translateSecondLanguage = p.getString("translateSecondLanguage") ?: d.translateSecondLanguage,
             translateService = p.getString("translateService") ?: d.translateService,
@@ -50,6 +53,7 @@ class SettingsStore(private val p: Prefs) {
             dimRead = b("dimRead", d.dimRead),
             subredditIcons = b("subredditIcons", d.subredditIcons),
             subredditIconsHidden = b("subredditIconsHidden", d.subredditIconsHidden),
+            postFlairs = b("postFlairs", d.postFlairs),
             postAvatars = b("postAvatars", d.postAvatars),
             subredditPrefix = b("subredditPrefix", d.subredditPrefix),
             sideBarUserPrefix = b("sideBarUserPrefix", d.sideBarUserPrefix),
@@ -60,6 +64,10 @@ class SettingsStore(private val p: Prefs) {
             swipeCommentEnd = SwipeAction.parse(p.getString("swipeCommentEnd"), SwipeAction.DOWNVOTE),
             seedColor = p.getLong("seedColor")?.and(0xFFFFFFFFL) ?: d.seedColor,
             customSeedColor = p.getLong("customSeedColor")?.and(0xFFFFFFFFL),
+            separateDarkColors = b("separateDarkColors", d.separateDarkColors),
+            darkUseDynamicColor = b("darkUseDynamicColor", d.darkUseDynamicColor),
+            darkPaletteStyle = idx(PaletteStyle.entries.toTypedArray(), "darkPaletteStyle", d.darkPaletteStyle),
+            darkSeedColor = p.getLong("darkSeedColor")?.and(0xFFFFFFFFL) ?: d.darkSeedColor,
             blurNsfw = b("blurNsfw", d.blurNsfw),
             miniThumbDirectFullscreen = b("miniThumbDirectFullscreen", d.miniThumbDirectFullscreen),
             forceShowHidden = b("forceShowHidden", d.forceShowHidden),
@@ -128,6 +136,7 @@ class SettingsStore(private val p: Prefs) {
             autoplayWifiOnly = b("autoplayWifiOnly", d.autoplayWifiOnly),
             autoplaySound = b("autoplaySound", d.autoplaySound),
             viewerMuted = b("viewerMuted", d.viewerMuted),
+            viewerControlsHidden = b("viewerControlsHidden", d.viewerControlsHidden),
             loopVideos = b("loopVideos", d.loopVideos),
             feedGalleryCarousel = b("feedGalleryCarousel", d.feedGalleryCarousel),
             showApiUsage = b("showApiUsage", d.showApiUsage),
@@ -166,6 +175,8 @@ class SettingsStore(private val p: Prefs) {
             backLeavesApp = b("backLeavesApp", d.backLeavesApp),
             aiModel = p.getString("aiModel") ?: d.aiModel,
             aiSummaryStyle = p.getInt("aiSummaryStyle") ?: d.aiSummaryStyle,
+            aiPrompts = SummaryPrompts.parse(p.getString(SummaryPrompts.PREFS_KEY)),
+            aiSummaryPrompt = p.getString(SummaryPrompts.SELECTED_KEY) ?: d.aiSummaryPrompt,
             aiSummaryLanguage = p.getString("aiSummaryLanguage") ?: d.aiSummaryLanguage,
             aiMaxChars = p.getInt("aiMaxChars") ?: d.aiMaxChars,
             aiUseCustomUrl = b("aiUseCustomUrl", d.aiUseCustomUrl),
@@ -191,6 +202,29 @@ class SettingsStore(private val p: Prefs) {
         p.setLong("customSeedColor", argb)
         set { it.copy(customSeedColor = argb) }
         setSeedColor(argb)
+    }
+    /**
+     * "Different colours in dark mode" (#356). Turned on the first time, dark mode starts
+     * from the current colours, so nothing changes until one is picked for it.
+     */
+    fun setSeparateDarkColors(v: Boolean) {
+        if (v && p.getLong("darkSeedColor") == null) {
+            val s = value
+            setDarkUseDynamicColor(s.useDynamicColor)
+            setDarkPaletteStyle(s.paletteStyle)
+            setDarkSeedColor(s.seedColor)
+        }
+        p.setBool("separateDarkColors", v)
+        set { it.copy(separateDarkColors = v) }
+    }
+    fun setDarkUseDynamicColor(v: Boolean) { p.setBool("darkUseDynamicColor", v); set { it.copy(darkUseDynamicColor = v) } }
+    fun setDarkPaletteStyle(v: PaletteStyle) { p.setInt("darkPaletteStyle", v.ordinal); set { it.copy(darkPaletteStyle = v) } }
+    fun setDarkSeedColor(argb: Long) { p.setLong("darkSeedColor", argb); set { it.copy(darkSeedColor = argb) } }
+    /** A Custom colour for dark mode: kept on the same Custom swatch as light mode's. */
+    fun setDarkCustomSeedColor(argb: Long) {
+        p.setLong("customSeedColor", argb)
+        set { it.copy(customSeedColor = argb) }
+        setDarkSeedColor(argb)
     }
     fun setBlurNsfw(v: Boolean) { p.setBool("blurNsfw", v); set { it.copy(blurNsfw = v) } }
     fun setMiniThumbDirectFullscreen(v: Boolean) { p.setBool("miniThumbDirectFullscreen", v); set { it.copy(miniThumbDirectFullscreen = v) } }
@@ -282,6 +316,7 @@ class SettingsStore(private val p: Prefs) {
     }
     fun setSubredditIcons(v: Boolean) { p.setBool("subredditIcons", v); set { it.copy(subredditIcons = v) } }
     fun setSubredditIconsHidden(v: Boolean) { p.setBool("subredditIconsHidden", v); set { it.copy(subredditIconsHidden = v) } }
+    fun setPostFlairs(v: Boolean) { p.setBool("postFlairs", v); set { it.copy(postFlairs = v) } }
     fun setPostAvatars(v: Boolean) { p.setBool("postAvatars", v); set { it.copy(postAvatars = v) } }
     fun setSubredditPrefix(v: Boolean) { p.setBool("subredditPrefix", v); set { it.copy(subredditPrefix = v) } }
     fun setSideBarUserPrefix(v: Boolean) { p.setBool("sideBarUserPrefix", v); set { it.copy(sideBarUserPrefix = v) } }
@@ -306,6 +341,7 @@ class SettingsStore(private val p: Prefs) {
     fun setVoteEdge(v: Boolean) { p.setBool("voteEdge", v); set { it.copy(voteEdge = v) } }
     fun setVoteGlow(v: Boolean) { p.setBool("voteGlow", v); set { it.copy(voteGlow = v) } }
     fun setCommentAvatars(v: Boolean) { p.setBool("commentAvatars", v); set { it.copy(commentAvatars = v) } }
+    fun setCommentAvatarsHidden(v: Boolean) { p.setBool("commentAvatarsHidden", v); set { it.copy(commentAvatarsHidden = v) } }
     fun setAutoTranslate(v: Boolean) { p.setBool("autoTranslate", v); set { it.copy(autoTranslate = v) } }
     fun setTranslateSecondLanguage(v: String) { p.setString("translateSecondLanguage", v); set { it.copy(translateSecondLanguage = v) } }
     fun setTranslateService(v: String) { p.setString("translateService", v); set { it.copy(translateService = v) } }
@@ -349,6 +385,7 @@ class SettingsStore(private val p: Prefs) {
     }
     fun setAutoplaySound(v: Boolean) { p.setBool("autoplaySound", v); set { it.copy(autoplaySound = v) } }
     fun setViewerMuted(v: Boolean) { p.setBool("viewerMuted", v); set { it.copy(viewerMuted = v) } }
+    fun setViewerControlsHidden(v: Boolean) { p.setBool("viewerControlsHidden", v); set { it.copy(viewerControlsHidden = v) } }
     fun setLoopVideos(v: Boolean) { p.setBool("loopVideos", v); set { it.copy(loopVideos = v) } }
     fun setFeedGalleryCarousel(v: Boolean) { p.setBool("feedGalleryCarousel", v); set { it.copy(feedGalleryCarousel = v) } }
     fun setShowApiUsage(v: Boolean) { p.setBool("showApiUsage", v); set { it.copy(showApiUsage = v) } }
@@ -394,7 +431,23 @@ class SettingsStore(private val p: Prefs) {
     fun setBackScrollsToTop(v: Boolean) { p.setBool("backScrollsToTop", v); set { it.copy(backScrollsToTop = v) } }
     fun setBackLeavesApp(v: Boolean) { p.setBool("backLeavesApp", v); set { it.copy(backLeavesApp = v) } }
     fun setAiModel(v: String) { p.setString("aiModel", v); set { it.copy(aiModel = v) } }
-    fun setAiSummaryStyle(v: Int) { p.setInt("aiSummaryStyle", v); set { it.copy(aiSummaryStyle = v) } }
+    /** A built-in style; it replaces an own prompt in use. */
+    fun setAiSummaryStyle(v: Int) {
+        p.setInt("aiSummaryStyle", v)
+        p.setString(SummaryPrompts.SELECTED_KEY, "")
+        set { it.copy(aiSummaryStyle = v, aiSummaryPrompt = "") }
+    }
+
+    /** One of the own prompts (by id) for summaries. */
+    fun setAiSummaryPrompt(id: String) { p.setString(SummaryPrompts.SELECTED_KEY, id); set { it.copy(aiSummaryPrompt = id) } }
+
+    /** The own prompts; one in use that's gone hands back to the built-in style. */
+    fun setAiPrompts(v: List<SummaryPrompt>) {
+        p.setString(SummaryPrompts.PREFS_KEY, SummaryPrompts.encode(v))
+        val selected = value.aiSummaryPrompt
+        if (selected.isNotEmpty() && v.none { it.id == selected }) p.setString(SummaryPrompts.SELECTED_KEY, "")
+        set { s -> s.copy(aiPrompts = v, aiSummaryPrompt = if (v.any { it.id == s.aiSummaryPrompt }) s.aiSummaryPrompt else "") }
+    }
     fun setAiSummaryLanguage(v: String) { p.setString("aiSummaryLanguage", v); set { it.copy(aiSummaryLanguage = v) } }
     fun setAiMaxChars(v: Int) { p.setInt("aiMaxChars", v); set { it.copy(aiMaxChars = v) } }
     fun setAiUseCustomUrl(v: Boolean) { p.setBool("aiUseCustomUrl", v); set { it.copy(aiUseCustomUrl = v) } }

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.outlined.Folder
@@ -30,6 +31,7 @@ import com.bennybar.luli_for_reddit.ui.SearchIcon
 import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.AlternateEmail
 import com.bennybar.luli_for_reddit.settings.HeaderHeight
@@ -255,6 +257,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 import com.bennybar.luli_for_reddit.core.AppIcon
+import com.bennybar.luli_for_reddit.feature.post.SummaryPrompts
 import com.bennybar.luli_for_reddit.ui.AppIconPreview
 import androidx.compose.ui.draw.clip
 
@@ -274,9 +277,6 @@ private val SUMMARY_LANGUAGES = listOf(
     "Japanese" to "Japanese · 日本語",
     "Hindi" to "Hindi · हिन्दी",
 )
-
-/** AI summary styles, by persisted index (`aiSummaryStyle`). */
-private val SUMMARY_STYLE_LABELS = listOf("TL;DR", "Key points", "Consensus & disagreements", "Explain like I'm 5")
 
 private val AI_MODELS = listOf("gpt-6.1-sol", "gpt-5.5", "gpt-5.4-mini", "gpt-5.4-nano")
 internal val NAV_STYLES = listOf(
@@ -403,6 +403,8 @@ fun SettingsList(
     // What Ilay keeps in its cache folder: saved pages, images, videos.
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) { cacheBytes = withContext(Dispatchers.IO) { context.cacheDir.walk().filter { it.isFile }.sumOf { it.length() } } }
+    var translationBytes by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(Unit) { translationBytes = withContext(Dispatchers.IO) { Translate.cache.bytes() } }
 
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { restoreData(context, uri) }
@@ -529,7 +531,7 @@ fun SettingsList(
             Icons.Rounded.ArrowUpward, s.newPostsPill, ctrl::setNewPostsPill,
         )
         switch(
-            "Favorites on Home", "Your favorite communities and custom feeds as a row of chips on Home: tap one to show it there",
+            "Favorites on Home", "Pick your favorite communities and custom feeds from Home's title (▾) to show them right there",
             Icons.Rounded.Star, s.favoritesOnHome, ctrl::setFavoritesOnHome,
         )
         divider("feed")
@@ -684,7 +686,7 @@ fun SettingsList(
             Icons.Rounded.DoneAll, s.markReadOnScroll, if (s.trackHistory) ctrl::setMarkReadOnScroll else null,
         )
         switch(
-            "Auto-hide read items in \"For You\"", "Hide posts you've marked/opened as read",
+            "Hide opened posts in \"For You\"", "Posts you've opened or marked read leave For You when you come back. Off: they stay",
             Icons.Outlined.MarkEmailRead, s.autoHideReadForYou, ctrl::setAutoHideReadForYou,
         )
         divider("read-filters")
@@ -722,16 +724,12 @@ fun SettingsList(
         }
         add(Entry("d:sub-layout", null) { previewable("d:sub-layout", "Layout") })
         // How posts look in feeds.
-        add(Entry("t:Post display", "Post display ${s.postDisplay.label} layout cards compact calm mini default") {
+        add(Entry("t:Post display", "Post display ${s.postDisplay.label} layout cards compact calm mini classic default") {
             InlineChoice("Post layout", null, PostDisplay.entries.map { Choice(it, it.label, it.icon) }, s.postDisplay, onSelect = ctrl::setPostDisplay)
         })
         // How round posts' cards and media are (#283).
         add(Entry("t:Corner roundness", "Corner roundness ${s.cornerRoundness.label} round medium small square corners") {
             InlineChoice("Corner roundness", null, CornerRoundness.entries.map { Choice(it, it.label) }, s.cornerRoundness, onSelect = ctrl::setCornerRoundness)
-        })
-        // How round comments' cards and Calm thread containers are, in every comment style (#331).
-        add(Entry("t:Comment corner roundness", "Comment corner roundness ${s.commentCornerRoundness.label} round medium small square corners comments") {
-            InlineChoice("Comment corner roundness", null, CornerRoundness.entries.map { Choice(it, it.label) }, s.commentCornerRoundness, onSelect = ctrl::setCommentCornerRoundness)
         })
         // Icon, its first letter, or nothing (#343): Hidden drops the circle and the name moves left.
         add(Entry("t:Subreddit icons", "Subreddit icons community icon letter hidden hide posts") {
@@ -750,6 +748,12 @@ fun SettingsList(
                 },
             )
         })
+        // Post flair (#359): off drops the flair chips from posts and the post page. The NSFW
+        // and Spoiler labels aren't flair and stay (an "OC" flair is flair, and goes).
+        switch(
+            "Post flair", "The community's flair chip on posts and the post page. Off: hidden (NSFW and Spoiler labels stay)",
+            Icons.Rounded.Sell, s.postFlairs, ctrl::setPostFlairs,
+        )
         if (!s.subredditIconsHidden) switch(
             "Poster's picture on posts", "A small profile picture on the community's icon. One more Reddit request per page of posts",
             Icons.Rounded.AccountCircle, s.postAvatars, ctrl::setPostAvatars,
@@ -769,7 +773,7 @@ fun SettingsList(
         // Light / dark, AMOLED, wallpaper colours, the accent and the palette style (#114):
         // the Theme & colours page's controls.
         add(Entry("d:sub-colour", null) { previewable("d:sub-colour", "Colour") })
-        add(Entry("x:themeColors", "Theme & colours ${themeSummary(s)} dark light AMOLED black accent color colour wallpaper dynamic palette style hex mode") {
+        add(Entry("x:themeColors", "Theme & colours ${themeSummary(s)} dark light AMOLED black accent color colour wallpaper dynamic palette style hex mode different colours in dark mode separate dark theme monochrome") {
             ThemeColorsContent(showPreview = false)
         })
         add(Entry("d:sub-text", null) { previewable("d:sub-text", "Text") })
@@ -829,6 +833,11 @@ fun SettingsList(
         add(Entry("d:sub-comments", null) { previewable("d:sub-comments", "Comments") })
         add(Entry("t:Comments size", "Comments text size font bigger smaller") {
             TextScaleRow("Comments", s.commentTextScale, ctrl::setCommentTextScale)
+        })
+        // How round comments' cards and Calm thread containers are, in every comment style (#331),
+        // with Comments so its sample thread shows it (#349).
+        add(Entry("t:Comment corner roundness", "Comment corner roundness ${s.commentCornerRoundness.label} round medium small square corners comments") {
+            InlineChoice("Comment corner roundness", null, CornerRoundness.entries.map { Choice(it, it.label) }, s.commentCornerRoundness, onSelect = ctrl::setCommentCornerRoundness)
         })
         // …and theirs the floating chips.
         add(Entry("d:sub-chips", null) { previewable("d:sub-chips", "Floating filter chips") })
@@ -986,11 +995,23 @@ fun SettingsList(
             else "Vote, Reply and the rest show when you tap a comment; the score stays by its time",
             Icons.Rounded.TouchApp, s.commentButtonsOnTap, ctrl::setCommentButtonsOnTap,
         )
-        switch(
-            "Profile pictures in comments",
-            "With the website sign-in: one more request per thread brings its commenters' pictures",
-            Icons.Rounded.AccountCircle, s.commentAvatars, ctrl::setCommentAvatars,
-        )
+        // Pictures, the initial, or nothing beside commenters' names (#364, #369).
+        add(Entry("t:Profile pictures in comments", "Profile pictures in comments avatar initials none hide commenters") {
+            val current = if (s.commentAvatarsHidden) 2 else if (s.commentAvatars) 0 else 1
+            InlineChoice(
+                "Profile pictures in comments", null,
+                listOf(Choice(0, "Pictures"), Choice(1, "Initials"), Choice(2, "None")), current,
+                subtitle = when (current) {
+                    0 -> "Commenters' profile pictures beside their names. A few more Reddit requests per thread"
+                    1 -> "The commenter's initial in a coloured circle instead of their picture"
+                    else -> "Nothing beside commenters' names; the name moves left"
+                },
+                onSelect = { v ->
+                    ctrl.setCommentAvatarsHidden(v == 2)
+                    if (v != 2) ctrl.setCommentAvatars(v == 0)
+                },
+            )
+        })
         // Glow (and on the thread's post too), the edge line it replaced, or nothing (#141).
         val voteMarks = listOf(
             PickOption(1, "Glow", subtitle = "A soft glow in the vote's color, on the post too"),
@@ -1112,6 +1133,10 @@ fun SettingsList(
             Icons.AutoMirrored.Rounded.VolumeOff, s.viewerMuted, ctrl::setViewerMuted,
         )
         switch(
+            "Open videos without controls", "Full-screen videos open showing just the video; tap it for the controls",
+            Icons.Rounded.Fullscreen, s.viewerControlsHidden, ctrl::setViewerControlsHidden,
+        )
+        switch(
             "Loop videos", "Full-screen videos start over at the end. Off: they stop, with a replay button. GIFs always loop",
             Icons.Rounded.Repeat, s.loopVideos, ctrl::setLoopVideos,
         )
@@ -1168,10 +1193,30 @@ fun SettingsList(
                 ?: "Off: Translate offers your phone's language only",
             Icons.Rounded.Translate,
             onClick = launch {
+                // A code typed before (pt-BR, yue…) stays in the list.
+                val codes = (TRANSLATE_LANGUAGES + listOf(s.translateSecondLanguage).filter { it.isNotEmpty() })
+                    .distinct().filter { it != Translate.primary }
                 val options = listOf(PickOption("", "Off")) +
-                    TRANSLATE_LANGUAGES.filter { it != Translate.primary }
-                        .map { PickOption(it, Translate.languageName(it)) }.sortedBy { it.label }
-                pickOption(options, s.translateSecondLanguage)?.let(ctrl::setTranslateSecondLanguage)
+                    codes.map { PickOption(it, Translate.languageName(it), it.takeIf { c -> c !in TRANSLATE_LANGUAGES }) }.sortedBy { it.label } +
+                    PickOption(OTHER_LANGUAGE, "Other…", "Type a language code, e.g. pt-BR, yue, zh-Hant")
+                val picked = pickOption(options, s.translateSecondLanguage) ?: return@launch
+                if (picked != OTHER_LANGUAGE) return@launch ctrl.setTranslateSecondLanguage(picked)
+                val r = textDialog(
+                    "Language code", initial = s.translateSecondLanguage.takeIf { it !in TRANSLATE_LANGUAGES }.orEmpty(),
+                    hint = "e.g. pt-BR",
+                    note = "A language code (ISO 639), with a region or script if you want one: pt-BR, es-MX, zh-Hant, yue.",
+                ) as? TextResult.Save ?: return@launch
+                val code = Translate.normalizeLanguageCode(r.text)
+                    ?: return@launch nav.showSnackbar("\"${r.text.trim()}\" isn't a language code. Try one like pt-BR or yue.")
+                if (code == Translate.primary) return@launch nav.showSnackbar("That's your phone's language: Translate always offers it.")
+                ctrl.setTranslateSecondLanguage(code)
+                // The phone translates only its own list of languages: the rest go to the translation service.
+                if (!Translate.phoneCanTranslateInto(context, code)) {
+                    nav.showSnackbar(
+                        if (Translate.serviceReady()) "Your phone can't translate into ${Translate.languageName(code)}: your translation service will."
+                        else "Your phone can't translate into ${Translate.languageName(code)}. Set up a translation service below for it.",
+                    )
+                }
             },
         )
         switch(
@@ -1242,6 +1287,20 @@ fun SettingsList(
                 },
             )
         }
+        // Translations already made: reopened threads show them at once, without asking the service again.
+        tile(
+            "Clear translation cache",
+            translationBytes?.let { b ->
+                (if (b < 1 shl 20) "${(b + 1023) / 1024} KB" else "%.1f MB".format(b / 1048576.0)) +
+                    " of saved translations · threads you reopen show them at once"
+            },
+            Icons.Rounded.Cached,
+            onClick = launch {
+                withContext(Dispatchers.IO) { Translate.cache.clear() }
+                translationBytes = 0
+                nav.showSnackbar("Translation cache cleared")
+            },
+        )
         divider("translation")
 
         // ---------------------------------------------------------------- AI
@@ -1278,12 +1337,20 @@ fun SettingsList(
         })
         tile(
             "Summary style",
-            SUMMARY_STYLE_LABELS[s.aiSummaryStyle.coerceIn(0, SUMMARY_STYLE_LABELS.size - 1)],
+            SummaryPrompts.resolve(s.aiSummaryStyle, s.aiSummaryPrompt, s.aiPrompts).name,
             Icons.Rounded.AutoAwesome, enabled = aiKeySet,
-            onClick = launch {
-                pickOption(SUMMARY_STYLE_LABELS.mapIndexed { i, l -> PickOption(i, l) }, s.aiSummaryStyle)
-                    ?.let(ctrl::setAiSummaryStyle)
+            onClick = launch { pickSummaryStyle() },
+        )
+        // Your own summary prompts (and copies of the built-in ones), kept in backups.
+        tile(
+            "My prompts",
+            when (s.aiPrompts.size) {
+                0 -> "Write your own summary styles, or copy and change a built-in one"
+                1 -> "1 prompt · add, edit or delete"
+                else -> "${s.aiPrompts.size} prompts · add, edit or delete"
             },
+            Icons.Rounded.Edit, enabled = aiKeySet,
+            onClick = launch { manageMyPrompts() },
         )
         tile(
             "Summary language",
@@ -1951,6 +2018,8 @@ private fun ForYouMixSlider(value: Int, onChange: (Int) -> Unit) {
         }
     }
 }
+
+private const val OTHER_LANGUAGE = "\u0000other"
 
 /** Settings → Second language: the languages Ilay can translate into (phone or service). */
 private val TRANSLATE_LANGUAGES = listOf(

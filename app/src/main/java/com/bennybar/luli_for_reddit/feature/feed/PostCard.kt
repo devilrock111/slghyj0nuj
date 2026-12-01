@@ -94,6 +94,8 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.ripple
+import com.bennybar.luli_for_reddit.ui.PRESSED_CORNER
+import com.bennybar.luli_for_reddit.ui.pressMorphShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -518,7 +520,7 @@ private fun LargeCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glow:
                 Modifier.readDim(),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, lineHeight = TitleLineHeight),
             ) }
-            ArrivingFlair(p) {
+            ArrivingFlair(p, s) {
                 Spacer(Modifier.height(8.dp))
                 Flair(it)
             }
@@ -559,7 +561,7 @@ private fun CardsCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glow:
                 Modifier.readDim(),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, lineHeight = TitleLineHeight),
             ) }
-            ArrivingFlair(p) {
+            ArrivingFlair(p, s) {
                 Spacer(Modifier.height(8.dp))
                 Flair(it)
             }
@@ -600,7 +602,7 @@ private fun MiniCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glow: 
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, lineHeight = TitleLineHeight),
                     ) }
-                    ArrivingFlair(p) {
+                    ArrivingFlair(p, s) {
                         Spacer(Modifier.height(6.dp))
                         Flair(it)
                     }
@@ -1006,7 +1008,9 @@ private fun MediaPreview(p: Post, a: PostActions, s: Settings, radius: Dp = 16.d
  * in then. One there from the start just shows (no animation, no effect per card).
  */
 @Composable
-private fun ArrivingFlair(p: Post, content: @Composable (UserFlair) -> Unit) {
+private fun ArrivingFlair(p: Post, s: Settings, content: @Composable (UserFlair) -> Unit) {
+    // Settings › Post flair off (#359): none on the cards.
+    if (!s.postFlairs) return
     val flair = p.linkFlair
     val startedWithout = remember { flair == null }
     val alpha = remember { Animatable(if (startedWithout) 0f else 1f) }
@@ -1119,22 +1123,27 @@ fun VotePill(score: Int, likes: Boolean?, onUp: () -> Unit, onDown: () -> Unit, 
     val up = likes == true
     val down = likes == false
     val countColor = if (up) votes.up else if (down) votes.down else cs.onSurfaceVariant
+    // Either arrow pressed squares the pill off a little (M3 Expressive's press morph, #361).
+    val press = remember { MutableInteractionSource() }
     Row(
-        modifier.background(cs.surfaceContainerHigh, CircleShape),
+        modifier.background(cs.surfaceContainerHigh, pressMorphShape(press, 20.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MiniButton(Icons.Rounded.ArrowUpward, if (up) votes.up else cs.onSurfaceVariant, "Upvote", onUp, on = up)
+        MiniButton(Icons.Rounded.ArrowUpward, if (up) votes.up else cs.onSurfaceVariant, "Upvote", onUp, on = up, interaction = press)
         Text(compactNumber(score), fontWeight = FontWeight.Bold, color = countColor)
-        MiniButton(Icons.Rounded.ArrowDownward, if (down) votes.down else cs.onSurfaceVariant, "Downvote", onDown, on = down)
+        MiniButton(Icons.Rounded.ArrowDownward, if (down) votes.down else cs.onSurfaceVariant, "Downvote", onDown, on = down, interaction = press)
     }
 }
 
 @Composable
-private fun MiniButton(icon: ImageVector, tint: Color, label: String, onClick: () -> Unit, on: Boolean = false) {
+private fun MiniButton(icon: ImageVector, tint: Color, label: String, onClick: () -> Unit, on: Boolean = false, interaction: MutableInteractionSource) {
     // Flutter's VisualDensity.compact IconButton: a 40dp target, 20dp icon.
     // A toggle for screen readers ("Upvote, on").
     Box(
-        Modifier.size(40.dp).clip(CircleShape).toggleable(value = on, role = Role.Switch) { onClick() },
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .toggleable(value = on, interactionSource = interaction, indication = ripple(), role = Role.Switch) { onClick() },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(20.dp), tint = tint) }
 }
@@ -1142,11 +1151,12 @@ private fun MiniButton(icon: ImageVector, tint: Color, label: String, onClick: (
 @Composable
 private fun CountChip(icon: ImageVector, label: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val press = remember { MutableInteractionSource() }
     Row(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(pressMorphShape(press, 20.dp))
             .background(cs.surfaceContainerHighest)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = press, indication = ripple(), onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1354,7 +1364,7 @@ private fun CalmBody(p: Post, a: PostActions, s: Settings, mediaShape: androidx.
         letterSpacing = (-0.1).sp,
         color = cs.onSurface,
     ) }
-    ArrivingFlair(p) { CalmFlair(it, Modifier.padding(top = 8.dp)) }
+    ArrivingFlair(p, s) { CalmFlair(it, Modifier.padding(top = 8.dp)) }
     CrosspostLine(p)
     ReminderLine(p)
     if (mediaShape != null) CalmMedia(p, a, s, mediaShape)
@@ -1788,7 +1798,8 @@ internal fun calmSegmentShape(start: Dp, end: Dp, full: Dp, on: Boolean, interac
     val pressed by interaction.collectIsPressedAsState()
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
     fun corner(c: Dp) = when {
-        c == full -> full
+        // A round outer end squares off part way too while pressed (#361), as M3 Expressive's buttons.
+        c == full -> if (pressed) full * PRESSED_CORNER else full
         pressed -> 4.dp
         on -> full
         else -> c
@@ -1804,7 +1815,12 @@ internal fun onVoteColor(vote: Color): Color = if (vote.luminance() > 0.5f) Colo
 /** A borderless icon button (Calm's share / save). No pop when it turns on: it looked out of place (#244). */
 @Composable
 fun CalmGhost(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit, size: Dp = 36.dp, iconSize: Dp = 19.dp) {
-    Box(Modifier.size(size).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    // Its press highlight squares off a little while held (#361).
+    val press = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(size).clip(pressMorphShape(press, size / 2)).clickable(interactionSource = press, indication = ripple(), onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(icon, label, Modifier.size(iconSize), tint = tint)
     }
 }
@@ -1845,7 +1861,7 @@ private fun CompactCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glo
             Row {
                 Column(Modifier.weight(1f)) {
                     CompactTitle(p, FontWeight.Medium)
-                    ArrivingFlair(p) {
+                    ArrivingFlair(p, s) {
                         Spacer(Modifier.height(6.dp))
                         Flair(it)
                     }
@@ -1888,7 +1904,7 @@ private fun CompactCardsCard(p: Post, a: PostActions, s: Settings, dim: Modifier
             PosterHeader(p, a, s)
             Spacer(Modifier.height(10.dp))
             CompactTitle(p, FontWeight.Normal)
-            ArrivingFlair(p) {
+            ArrivingFlair(p, s) {
                 Spacer(Modifier.height(6.dp))
                 Flair(it)
             }

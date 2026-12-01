@@ -64,6 +64,24 @@ final class ImageLoaderTests: XCTestCase {
 
     private var files: [URL] { (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [] }
 
+    // A post draft's picked photo, previewed from the phone: no download, and the file stays.
+    func testAFileOnThePhoneIsReadInPlace() async throws {
+        let local = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+        try png(width: 400, height: 200).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        let loaded = await loader().image(url: local, maxPixelSize: 100)
+        XCTAssertEqual(try XCTUnwrap(loaded).size.width, 100)
+        XCTAssertEqual(ImageStubProtocol.requests, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: local.path))
+        // Not an image: nil, and still not deleted.
+        let junk = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+        try Data("not an image".utf8).write(to: junk)
+        defer { try? FileManager.default.removeItem(at: junk) }
+        let none = await loader().image(url: junk, maxPixelSize: 100)
+        XCTAssertNil(none)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: junk.path))
+    }
+
     func testDownsamplesToTheLongestSide() async throws {
         let loaded = await loader().image(url: url, maxPixelSize: 100)
         let image = try XCTUnwrap(loaded)
@@ -86,6 +104,19 @@ final class ImageLoaderTests: XCTestCase {
         XCTAssertTrue(loader.cached(url: url, maxPixelSize: 100) === first)
         XCTAssertNil(loader.cached(url: url, maxPixelSize: 200))
         XCTAssertEqual(ImageStubProtocol.requests, 1)
+    }
+
+    func testAnySizeLookupGivesTheLatestStillDecode() async throws {
+        let loader = loader()
+        XCTAssertNil(loader.cachedAnySize(url: url))
+        let card = await loader.image(url: url, maxPixelSize: 100)
+        XCTAssertTrue(loader.cachedAnySize(url: url) === card)
+        let larger = await loader.image(url: url, maxPixelSize: 200)
+        XCTAssertTrue(loader.cachedAnySize(url: url) === larger)
+        _ = await loader.image(url: url, maxPixelSize: 300, animated: true)
+        XCTAssertTrue(loader.cachedAnySize(url: url) === larger, "an animated decode isn't a stand-in")
+        loader.clearMemory()
+        XCTAssertNil(loader.cachedAnySize(url: url))
     }
 
     func testDiskCacheServesAnotherSizeAndANewLoader() async throws {

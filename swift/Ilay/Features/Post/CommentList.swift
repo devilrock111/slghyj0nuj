@@ -720,9 +720,13 @@ final class CommentListController: UIViewController, UICollectionViewDelegate {
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { fabScroll?.userScrolling = false }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        let y = scrollView.contentOffset.y
+        let y = FabScroll.offset(scrollView)
         fabScroll?.onScroll(available: lastContentOffset - y, userInput: scrollView.isTracking)
         lastContentOffset = y
+        // The community line (≈50pt, the header's first) going up into the bar (#348). Past
+        // it the value stays 1, so the bar and the header only redraw while it moves.
+        let lift = min(max((y + scrollView.adjustedContentInset.top) / 50, 0), 1)
+        if header.lift != lift { header.lift = lift }
     }
 
     // MARK: Long press

@@ -1,5 +1,7 @@
 package com.bennybar.luli_for_reddit.feature.home
 
+import com.bennybar.luli_for_reddit.settings.ThemeMode
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.key
@@ -495,6 +497,11 @@ private fun ToolbarPanel(
     // The panel's rows: Your profile needs an account, and two half-width buttons
     // next to each other share a row (New post / Settings, Your profile / Settings).
     val signedIn = app.session.session?.anonymous == false
+    val dark = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
     val rows = mutableListOf<MutableList<TopBarMenuItem>>()
     for (e in settings.topBarMenu(if (compact) TopBarMode.FULL else TopBarMode.EXPANDABLE)) {
         if (!e.shown || (e.item == TopBarMenuItem.PROFILE && !signedIn) || (e.item == TopBarMenuItem.BROWSE_MEDIA && onBrowseMedia == null)) continue
@@ -556,18 +563,29 @@ private fun ToolbarPanel(
                             fontWeight = FontWeight.SemiBold,
                             color = cs.primary,
                         )
-                        // Four to a row, so seven layouts keep readable labels (#284).
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { PostDisplay.entries.chunked(4).forEach { all ->
+                        // Four to a row, so seven layouts keep readable labels (#284). One connected
+                        // group (#357): only the group's own four corners are round, every inner
+                        // corner small, rows as close as columns; a short last row fills the width.
+                        val layoutRows = PostDisplay.entries.chunked(4)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { layoutRows.forEachIndexed { r, all ->
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             all.forEachIndexed { i, d ->
-                                val start = if (i == 0) 20.dp else PanelInner
-                                val end = if (i == all.lastIndex) 20.dp else PanelInner
+                                val firstRow = r == 0
+                                val lastRow = r == layoutRows.lastIndex
+                                val outer = 20.dp
                                 val on = d == settings.postDisplay
                                 Column(
                                     Modifier
                                         .weight(1f)
                                         .height(76.dp)
-                                        .clip(RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end))
+                                        .clip(
+                                            RoundedCornerShape(
+                                                topStart = if (firstRow && i == 0) outer else PanelInner,
+                                                topEnd = if (firstRow && i == all.lastIndex) outer else PanelInner,
+                                                bottomStart = if (lastRow && i == 0) outer else PanelInner,
+                                                bottomEnd = if (lastRow && i == all.lastIndex) outer else PanelInner,
+                                            ),
+                                        )
                                         .background(if (on) cs.primary else cs.surfaceContainerHighest)
                                         // Pick-one for screen readers: "Calm, selected".
                                         .selectable(selected = on, role = Role.RadioButton) { app.settings.setPostDisplay(d) }
@@ -581,30 +599,41 @@ private fun ToolbarPanel(
                                     Text(d.label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            // A short last row keeps its buttons the same width as the others.
-                            repeat(4 - all.size) { Spacer(Modifier.weight(1f)) }
                         }
                         } }
                     }
-                    TopBarMenuItem.AUTOPLAY -> Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(shape(0))
-                            .background(seg)
-                            .toggleable(value = settings.autoplayMedia, role = Role.Switch) { app.settings.setAutoplayMedia(it) }
-                            .padding(horizontal = 16.dp)
-                            .height(60.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.PlayCircleOutline, null, tint = cs.onSurfaceVariant)
-                        Spacer(Modifier.width(14.dp))
-                        Text("Autoplay media", Modifier.weight(1f), fontSize = 16.sp)
-                        Switch(thumbContent = switchThumb(settings.autoplayMedia), checked = settings.autoplayMedia, onCheckedChange = null)
-                    }
+                    TopBarMenuItem.AUTOPLAY ->
+                        PanelSwitch(row[0], settings.autoplayMedia, shape(0)) { app.settings.setAutoplayMedia(it) }
+                    // Light or dark, from what's showing now (System flips to the other one) (#370).
+                    TopBarMenuItem.DARK_MODE ->
+                        PanelSwitch(row[0], dark, shape(0)) { app.settings.setThemeMode(if (it) ThemeMode.DARK else ThemeMode.LIGHT) }
+                    TopBarMenuItem.HIDE_READ ->
+                        PanelSwitch(row[0], settings.hideReadPosts, shape(0)) { app.settings.setHideReadPosts(it) }
                     else -> {}
                 }
             }
         }
+    }
+}
+
+/** One of the panel's on/off rows: its icon, label and a switch; the whole row toggles. */
+@Composable
+private fun PanelSwitch(item: TopBarMenuItem, on: Boolean, shape: androidx.compose.ui.graphics.Shape, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cs.surfaceContainerHigh)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp)
+            .height(60.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(item.icon, null, tint = cs.onSurfaceVariant)
+        Spacer(Modifier.width(14.dp))
+        Text(item.label, Modifier.weight(1f), fontSize = 16.sp)
+        Switch(thumbContent = switchThumb(on), checked = on, onCheckedChange = null)
     }
 }
 

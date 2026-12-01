@@ -32,6 +32,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import com.bennybar.luli_for_reddit.state.LocalAuthorIcons
+import com.bennybar.luli_for_reddit.state.LocalHideAuthorDots
+import com.bennybar.luli_for_reddit.settings.showsCommentPictures
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Brush
@@ -136,6 +138,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -161,6 +164,8 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -185,6 +190,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.LocalTextStyle
+import kotlin.math.roundToInt
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontStyle
@@ -446,19 +461,23 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
     LaunchedEffect(dragged) { if (dragged) fingerScroll = true }
     LaunchedEffect(listState.isScrollInProgress) { if (!listState.isScrollInProgress) fingerScroll = false }
     val hideButtons = settings.threadButtonsHideOnScroll && fingerScroll
+    // The community above the post's title moves up into the bar as the page scrolls (#348):
+    // the bar has no name of its own at rest, so it isn't shown twice side by side.
+    val liftDistance = with(LocalDensity.current) { (if (settings.postDisplay.isCalm) 50.dp else 34.dp).toPx() }
+    val lift = remember(listState, liftDistance) { CommunityLift(listState, liftDistance) }
+    actions.lift = lift
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             BloomTopBar(
                 "",
                 titleContent = {
-                    // Its name opens the community, as on a card (#322).
-                    val community = thread?.post?.subreddit ?: subreddit.takeIf { it != "_" }
-                    Text(
-                        thread?.post?.subredditPrefixed?.let { subredditName(it) } ?: if (subreddit == "_") "Post" else subredditName(subreddit),
-                        modifier = if (community.isNullOrEmpty()) Modifier else Modifier.clickable { nav.openSubreddit(community) },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val post = thread?.post ?: initialPost
+                    if (post == null) {
+                        Text(if (subreddit == "_") "Post" else subredditName(subreddit), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        CommunityInBar(post, lift, calm = settings.postDisplay.isCalm)
+                    }
                 },
                 navigation = {
                     IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
@@ -570,6 +589,9 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                 onDone = { backNotice = false },
             )
         }
+    }
+    // Over the bar and the list both: the community on its way from the post up into the bar (#348).
+    (thread?.post ?: initialPost)?.let { CommunityTraveller(it, lift, calm = settings.postDisplay.isCalm) }
     }
 }
 
@@ -847,6 +869,9 @@ private class ThreadActions(val vm: CommentsViewModel?, val nav: AppNavigator, v
     /** The post's Translate button, when it has languages to offer (set by the screen). */
     var translateButton: (@Composable (Dp) -> Unit)? by mutableStateOf(null)
 
+    /** The community line's move into the bar (#348), set by the screen. */
+    var lift: CommunityLift? = null
+
     /** Comments translated one by one (set by the screen). */
     var translatedComments: Set<String> = emptySet()
 
@@ -890,7 +915,7 @@ private fun CommentList(
     val found by app.authorAvatars.icons.collectAsState()
     // Your own picture is known without asking: a reply you just posted has it too (#215).
     val me by app.feed.me.collectAsState()
-    LaunchedEffect(username, settings.commentAvatars) { if (username.isNotEmpty() && settings.commentAvatars) app.feed.loadMe() }
+    LaunchedEffect(username, settings.showsCommentPictures) { if (username.isNotEmpty() && settings.showsCommentPictures) app.feed.loadMe() }
     val icons = remember(found, me, username) {
         val mine = me?.iconUrl?.takeIf { username.isNotEmpty() && username.lowercase() !in found }
         if (mine == null) found else found + (username.lowercase() to mine)
@@ -903,9 +928,11 @@ private fun CommentList(
     val detached = remember { SwipeDetachState() }
     CompositionLocalProvider(
         LocalListScrolling provides scrolling,
-        LocalAuthorIcons provides if (settings.commentAvatars) icons else emptyMap(),
+        LocalAuthorIcons provides if (settings.showsCommentPictures) icons else emptyMap(),
+        LocalHideAuthorDots provides settings.commentAvatarsHidden,
         LocalQuoteToPost provides quoteToPost,
         LocalSwipeDetachState provides detached,
+        LocalCommunityLift provides actions.lift,
     ) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -1285,10 +1312,14 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
     Column(Modifier.fillMaxWidth().voteGlow(glow, rtl, fadeTop = true).padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)) {
         Text(
             subredditName(p.subredditPrefixed),
-            Modifier.clickable { nav.openSubreddit(p.subreddit) },
+            Modifier.liftedAway(LocalCommunityLift.current, LiftPart.NAME).clickable { nav.openSubreddit(p.subreddit) },
             fontWeight = FontWeight.Bold,
             color = cs.primary,
         )
+        LocalCommunityLift.current?.let { l ->
+            val style = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold, color = cs.primary)
+            SideEffect { l.headerStyle = style }
+        }
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1306,7 +1337,8 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
         // Settings › Post page title (#342) on top of the titles' size.
         val titleStyle = MaterialTheme.typography.titleLarge
         ScaledText(TextKind.TITLE) { Text(p.title, style = titleStyle.copy(fontSize = titleStyle.fontSize * settings.postPageTitleTextScale.toFloat(), fontWeight = FontWeight.Bold, lineHeight = 1.3.em)) }
-        p.linkFlair?.let {
+        // Settings › Post flair off (#359): none on the post page either.
+        p.linkFlair?.takeIf { settings.postFlairs }?.let {
             Spacer(Modifier.height(8.dp))
             com.bennybar.luli_for_reddit.feature.feed.Flair(it)
         }
@@ -1380,6 +1412,7 @@ private fun CalmPostHeader(
     val cs = MaterialTheme.colorScheme
     val nav = LocalNavigator.current
     val signedIn = app.session.username.isNotEmpty()
+    val settings by app.settings.state.collectAsState()
     // Icon + membership come from the subreddit's about (fetched once the
     // thread is in; the feed's copy shown while loading skips it).
     val about by androidx.compose.runtime.produceState<Subreddit?>(null, p.subreddit, fresh) {
@@ -1387,6 +1420,9 @@ private fun CalmPostHeader(
     }
     var joinedOverride by remember(p.subreddit) { mutableStateOf<Boolean?>(null) }
     val joined = joinedOverride ?: about?.userIsSubscriber
+    // The bar's copy of the community (#348) uses this icon too: no second request for it.
+    val lift = LocalCommunityLift.current
+    LaunchedEffect(lift, about) { about?.let { lift?.iconUrl = it.iconUrl } }
 
     Column(Modifier.fillMaxWidth().then(glow).padding(start = 20.dp, top = 4.dp, end = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1400,7 +1436,9 @@ private fun CalmPostHeader(
                         container = cs.secondaryContainer,
                         content = cs.onSecondaryContainer,
                         imageUrl = about?.iconUrl?.takeIf { icons.subredditIcons },
-                        modifier = Modifier.clickable { nav.openSubreddit(p.subreddit) },
+                        // It goes up into the bar as the page scrolls (#348); the poster's
+                        // picture on it stays with the post.
+                        modifier = Modifier.liftedAway(lift, LiftPart.ICON).clickable { nav.openSubreddit(p.subreddit) },
                     )
                     // The poster's picture on the community's, as on the cards (#306).
                     if (icons.postAvatars) {
@@ -1412,12 +1450,16 @@ private fun CalmPostHeader(
             Column(Modifier.weight(1f)) {
                 Text(
                     subredditName(p.subredditPrefixed.ifEmpty { p.subreddit }),
-                    Modifier.clickable { nav.openSubreddit(p.subreddit) },
+                    Modifier.liftedAway(lift, LiftPart.NAME).clickable { nav.openSubreddit(p.subreddit) },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                lift?.let { l ->
+                    val style = LocalTextStyle.current.withColor(LocalContentColor.current).copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    SideEffect { l.headerStyle = style }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "${userName(p.author)} · ${timeAgo(p.createdUtc)}",
@@ -1470,7 +1512,7 @@ private fun CalmPostHeader(
                 letterSpacing = (-0.01).em,
             )
         }
-        p.linkFlair?.let { CalmFlair(it, Modifier.padding(top = 8.dp)) }
+        p.linkFlair?.takeIf { settings.postFlairs }?.let { CalmFlair(it, Modifier.padding(top = 8.dp)) }
         p.crosspostFrom?.let { from ->
             Spacer(Modifier.height(8.dp))
             // A tap opens the original post and its comments (#100).
@@ -1543,6 +1585,20 @@ private fun openMedia(p: Post, nav: AppNavigator) {
     }
 }
 
+/**
+ * [url] at full size, showing [standIn] (a picture already in memory) until it's in. Without
+ * transformations Coil keys its memory by the URL alone, as the cards' requests are.
+ */
+@Composable
+private fun rememberStandInRequest(url: String, standIn: String?): coil3.request.ImageRequest {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(url, standIn) {
+        coil3.request.ImageRequest.Builder(context).data(url)
+            .apply { if (standIn != null && standIn != url) placeholderMemoryCacheKey(standIn) }
+            .build()
+    }
+}
+
 @Composable
 private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.unit.Dp = 16.dp) {
     if (p.type == PostType.SELF) return
@@ -1551,13 +1607,18 @@ private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.un
     val blurNsfw by app.settings.state.collectAsState()
     val blur = !blurNsfw.forceShowHidden && ((p.over18 && blurNsfw.blurNsfw) || p.spoiler)
     val label = if (p.over18) "NSFW" else "Spoiler"
+    // The picture the card this page opened from showed, already in memory: shown until this
+    // one's own is in, instead of a blank. A Reddit Home card's photo is the page's copy, at
+    // another URL than the full post's, so without it the photo loaded twice: blank on
+    // opening, and blank again when the thread's copy of the post replaced the card's.
+    val standIn = remember(p.id) { NavCache.get<Post>(p.id)?.let { it.previewMedUrl ?: it.previewUrl } }
     if (p.type == PostType.GALLERY && p.gallery.isNotEmpty()) {
         // A spoiler / NSFW gallery covers each image, as in the feed (#229, #165): it still
         // swipes, and the first tap reveals them all.
         val cover = if (blur) label else null
         Box(Modifier.padding(bottom = 12.dp)) {
-            if (p.gallery.size > 1) GalleryM3Carousel(p.gallery, title = p.title, cover = cover, revealKey = p.id)
-            else GalleryCarousel(p.gallery, title = p.title, shape = shape, cover = cover, revealKey = p.id)
+            if (p.gallery.size > 1) GalleryM3Carousel(p.gallery, title = p.title, cover = cover, standIn = standIn, revealKey = p.id)
+            else GalleryCarousel(p.gallery, title = p.title, shape = shape, cover = cover, standIn = standIn, revealKey = p.id)
         }
         return
     }
@@ -1570,7 +1631,7 @@ private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.un
             val aspect = if (w != null && h != null && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2f) else 16f / 9f
             NsfwBlur(blur, Modifier.padding(bottom = 8.dp), blurredImageUrl = p.blurredPreviewUrl, revealKey = p.id, label = label, shape = shape) {
                 AsyncImage(
-                    model = preview,
+                    model = rememberStandInRequest(preview, standIn),
                     contentDescription = p.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -1618,7 +1679,7 @@ private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.un
         ) {
             if (url != null) {
                 AsyncImage(
-                    model = url,
+                    model = rememberStandInRequest(url, standIn),
                     contentDescription = p.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -1640,11 +1701,13 @@ private fun VotePill(score: Int, likes: Boolean?, onUp: () -> Unit, onDown: () -
     val votes = LocalVoteColors.current
     val up = likes == true
     val down = likes == false
+    // Either arrow pressed squares the pill off a little (M3 Expressive's press morph, #361).
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(cs.surfaceContainerHigh),
+        Modifier.clip(com.bennybar.luli_for_reddit.ui.pressMorphShape(press, 20.dp)).background(cs.surfaceContainerHigh),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onUp, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onUp, modifier = Modifier.size(40.dp), interactionSource = press) {
             Icon(Icons.Rounded.ArrowUpward, "Upvote", Modifier.size(20.dp), tint = if (up) votes.up else cs.onSurfaceVariant)
         }
         Text(
@@ -1652,7 +1715,7 @@ private fun VotePill(score: Int, likes: Boolean?, onUp: () -> Unit, onDown: () -
             fontWeight = FontWeight.Bold,
             color = if (up) votes.up else if (down) votes.down else cs.onSurfaceVariant,
         )
-        IconButton(onClick = onDown, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onDown, modifier = Modifier.size(40.dp), interactionSource = press) {
             Icon(Icons.Rounded.ArrowDownward, "Downvote", Modifier.size(20.dp), tint = if (down) votes.down else cs.onSurfaceVariant)
         }
     }
@@ -1780,8 +1843,10 @@ private fun CommentTile(
                     Modifier.clickable(enabled = comment.author != "[deleted]") { nav.openUser(comment.author) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AuthorDot(comment.author, 20)
-                    Spacer(Modifier.width(8.dp))
+                    if (!LocalHideAuthorDots.current) {
+                        AuthorDot(comment.author, 20)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(
                         userName(comment.author),
                         fontSize = 13.sp,
@@ -2009,9 +2074,11 @@ private fun CommentActionsRow(c: Comment, isOwn: Boolean, actions: ThreadActions
 @OptIn(ExperimentalMaterial3Api::class)
 private fun showSelectText(body: String, onQuote: ((String) -> Unit)? = null) {
     Overlays.launch { done ->
-        ModalBottomSheet(onDismissRequest = done) {
+        // Full height inside, so it opens half way up and drags up to the whole screen (#363);
+        // before, it was only as tall as the comment, a thin strip with the menu over it.
+        ModalBottomSheet(onDismissRequest = done, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).navigationBarsPadding()
                     .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             ) {
                 Text("Select text", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -2178,9 +2245,11 @@ private fun CalmThreadRow(
                 shape = CalmSliceShape(first, last, r, own, top, bottom)
                 clip = true
             }
-            .background(com.bennybar.luli_for_reddit.feature.feed.calmCardColor())
-            .padding(top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp)
-            .then(if (highlighted) Modifier.background(cs.primaryContainer) else Modifier),
+            // The highlight (search match, a reply just posted) fills the whole slice, the
+            // container's top / bottom inset included, so it reaches the rounded edges (#353):
+            // drawn after that padding it stopped 6dp short of a thread's first / last card edge.
+            .background(if (highlighted) cs.primaryContainer else com.bennybar.luli_for_reddit.feature.feed.calmCardColor())
+            .padding(top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp),
     ) { content() }
 }
 
@@ -2322,8 +2391,10 @@ private fun CalmCommentRow(
                     Modifier.clickable(enabled = comment.author != "[deleted]") { nav.openUser(comment.author) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AuthorDot(comment.author, 24)
-                    Spacer(Modifier.width(8.dp))
+                    if (!LocalHideAuthorDots.current) {
+                        AuthorDot(comment.author, 24)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(
                         comment.author,
                         fontSize = 13.sp,
@@ -2530,6 +2601,188 @@ private fun PostBody(p: Post) {
 
 /** The post page's reply-to-the-post with selected text quoted (#337); null when signed out. */
 private val LocalQuoteToPost = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/**
+ * The community line above the post's title going up into the top bar (#348): how far,
+ * 0 at rest to 1 once that line has scrolled [distancePx] (under the bar), read in draw
+ * lambdas so scrolling redraws only what moves, never the list. A page opened already
+ * scrolled starts at 1. [iconUrl]: the Calm header's community icon, for the bar.
+ *
+ * In between, the line itself travels (the reporter's follow-up): the header's name and
+ * icon hide, a copy over everything slides and scales from where they are toward the
+ * bar's name and icon, and at 1 the bar's own copy shows. Where each is comes from
+ * their layout (in root coordinates), so it lands exactly, whatever the sizes and text scale.
+ */
+@Stable
+internal class CommunityLift(private val listState: LazyListState, private val distancePx: Float) {
+    var iconUrl by mutableStateOf<String?>(null)
+    /** The header's community text style, and the bar's title style: the traveller turns one into the other. */
+    var headerStyle by mutableStateOf(TextStyle.Default)
+    var barStyle by mutableStateOf(TextStyle.Default)
+    /** Where each copy is, in root coordinates (read in draw/layout only). */
+    var headerName by mutableStateOf<Placed?>(null)
+    var headerIcon by mutableStateOf<Placed?>(null)
+    var barName by mutableStateOf<Placed?>(null)
+    var barIcon by mutableStateOf<Placed?>(null)
+    var origin by mutableStateOf(Offset.Zero)
+
+    fun progress(): Float =
+        if (listState.firstVisibleItemIndex > 0) 1f
+        else (listState.firstVisibleItemScrollOffset / distancePx).coerceIn(0f, 1f)
+
+    fun from(part: LiftPart) = if (part == LiftPart.NAME) headerName else headerIcon
+    fun to(part: LiftPart) = if (part == LiftPart.NAME) barName else barIcon
+    /** Both ends known: the part can travel. Else the old fade is the fallback. */
+    fun travels(part: LiftPart) = from(part) != null && to(part) != null
+}
+
+internal enum class LiftPart { NAME, ICON }
+
+/** A style that keeps its colour off the screen it was read on (the traveller draws outside both). */
+private fun TextStyle.withColor(content: Color): TextStyle = if (color.isSpecified) this else copy(color = content)
+
+internal data class Placed(val pos: Offset, val size: IntSize)
+
+private fun Modifier.placedAs(set: (Placed) -> Unit): Modifier =
+    onGloballyPositioned { set(Placed(it.positionInRoot(), it.size)) }
+
+private val LocalCommunityLift = staticCompositionLocalOf<CommunityLift?> { null }
+
+/** The header's copy: in its place at rest, hidden while the traveller carries it up (a fade if it can't). */
+private fun Modifier.liftedAway(lift: CommunityLift?, part: LiftPart): Modifier =
+    if (lift == null) this else this
+        .placedAs { if (part == LiftPart.NAME) lift.headerName = it else lift.headerIcon = it }
+        .graphicsLayer {
+            val p = lift.progress()
+            alpha = if (lift.travels(part)) (if (p > 0f) 0f else 1f) else 1f - p
+        }
+
+/**
+ * The bar's copy of the community (#348): nothing until the traveller lands, then the
+ * name (and in Calm the icon), which opens the community (#322) once it's shown.
+ * Calm has the icon too (none with Settings › Subreddit icons › Hidden, #343).
+ */
+@Composable
+private fun CommunityInBar(post: Post, lift: CommunityLift, calm: Boolean) {
+    val nav = LocalNavigator.current
+    val cs = MaterialTheme.colorScheme
+    val settings by app.settings.state.collectAsState()
+    val shown by remember(lift) { derivedStateOf { lift.progress() > 0.5f } }
+    val barStyle = LocalTextStyle.current.withColor(LocalContentColor.current)
+    SideEffect { lift.barStyle = barStyle }
+    fun Modifier.landed(part: LiftPart) = graphicsLayer {
+        val p = lift.progress()
+        alpha = if (lift.travels(part)) (if (p >= 1f) 1f else 0f) else p
+    }
+    Row(
+        if (shown) Modifier.clickable { nav.openSubreddit(post.subreddit) } else Modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (calm && !settings.subredditIconsHidden) {
+            DisposableEffect(lift) { onDispose { lift.barIcon = null } }
+            LetterAvatar(
+                post.subreddit,
+                size = 28.dp,
+                container = cs.secondaryContainer,
+                content = cs.onSecondaryContainer,
+                imageUrl = lift.iconUrl?.takeIf { settings.subredditIcons },
+                modifier = Modifier.placedAs { lift.barIcon = it }.landed(LiftPart.ICON),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(
+            subredditName(post.subredditPrefixed.ifEmpty { post.subreddit }),
+            Modifier.placedAs { lift.barName = it }.landed(LiftPart.NAME),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * The community on its way up (#348): drawn over the bar and the list, moving and scaling
+ * from the header's copy (which follows the scroll) to the bar's as the page scrolls, the
+ * name's style turning from the header's into the bar's. Only while it travels: at rest
+ * and at 1 the real copies show. Reads where things are only in layout and draw.
+ */
+@Composable
+private fun CommunityTraveller(post: Post, lift: CommunityLift, calm: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val settings by app.settings.state.collectAsState()
+    fun Modifier.travel(part: LiftPart) = this
+        // Laid out at the overlay's corner, then moved and scaled where it is.
+        .layout { m, c ->
+            // As wide as the copy it is at that moment: the header's (in the bar's text,
+            // which is drawn smaller, so wider before scaling) turning into the bar's.
+            val a = lift.from(part)
+            val b = lift.to(part)
+            val max = when {
+                a == null || a.size.width <= 0 -> null
+                part == LiftPart.ICON || b == null || b.size.height <= 0 -> a.size.width
+                else -> {
+                    // Room to spare: the two styles' letters aren't exactly in proportion, and
+                    // a name that fits in both places mustn't get an ellipsis on the way.
+                    val k = a.size.height.toFloat() / b.size.height
+                    (maxOf(a.size.width / k, b.size.width.toFloat()) * 1.25f).roundToInt().coerceAtLeast(1)
+                }
+            }
+            val placeable = m.measure(if (max != null) Constraints(maxWidth = max) else c.copy(minWidth = 0, minHeight = 0))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        .graphicsLayer {
+            val p = lift.progress()
+            val a = lift.from(part)
+            val b = lift.to(part)
+            if (a == null || b == null || p <= 0f || p >= 1f || a.size.height == 0) {
+                alpha = 0f
+                return@graphicsLayer
+            }
+            alpha = 1f
+            transformOrigin = TransformOrigin(0f, 0f)
+            val s = 1f + (b.size.height.toFloat() / a.size.height - 1f) * p
+            scaleX = s
+            scaleY = s
+            translationX = a.pos.x + (b.pos.x - a.pos.x) * p - lift.origin.x
+            translationY = a.pos.y + (b.pos.y - a.pos.y) * p - lift.origin.y
+        }
+    Box(Modifier.fillMaxSize().placedAs { lift.origin = it.pos }) {
+        if (calm && !settings.subredditIconsHidden) {
+            LetterAvatar(
+                post.subreddit,
+                size = 40.dp,
+                container = cs.secondaryContainer,
+                content = cs.onSecondaryContainer,
+                imageUrl = lift.iconUrl?.takeIf { settings.subredditIcons },
+                modifier = Modifier.travel(LiftPart.ICON),
+            )
+        }
+        val name = subredditName(post.subredditPrefixed.ifEmpty { post.subreddit })
+        // One text, in the bar's style, started at the header's height: two copies fading
+        // across each other showed doubled while it moved. Its colour turns from the header's
+        // to the bar's in steps (a recomposition of this text alone, not per frame).
+        val step by remember(lift) { derivedStateOf { (lift.progress() * 10f).roundToInt() / 10f } }
+        val from = lift.headerStyle.color
+        val to = lift.barStyle.color
+        Text(
+            name,
+            Modifier.travel(LiftPart.NAME).graphicsLayer {
+                // The bar's text is taller than the header's: start it at the header's height.
+                val a = lift.headerName
+                val b = lift.barName
+                if (a != null && b != null && b.size.height > 0) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    val k = a.size.height.toFloat() / b.size.height
+                    scaleX = k
+                    scaleY = k
+                }
+            },
+            color = if (from.isSpecified && to.isSpecified) androidx.compose.ui.graphics.lerp(from, to, step) else Color.Unspecified,
+            style = lift.barStyle.copy(fontWeight = lift.headerStyle.fontWeight),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 /**
  * A post / comment body in reading order: markdown text, with each image,
