@@ -31,6 +31,10 @@ import com.bennybar.luli_for_reddit.ui.SearchIcon
 import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.AlternateEmail
@@ -131,6 +135,7 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Gif
@@ -378,6 +383,8 @@ fun SettingsList(
     val query = barSearch?.query ?: ownQuery
     // Appearance's group whose Preview sheet is open ("d:sub-…"), if any.
     var previewGroup by remember { mutableStateOf<String?>(null) }
+    // Which mode Appearance's accent card sets with "Different colours in dark mode" (#356).
+    val editingDarkColours = remember { mutableStateOf<Boolean?>(null) }
 
     // Secure-storage state, re-read after edits and account changes.
     var secureVersion by remember { mutableIntStateOf(0) }
@@ -771,14 +778,56 @@ fun SettingsList(
             )
         })
         // Light / dark, AMOLED, wallpaper colours, the accent and the palette style (#114):
-        // the Theme & colours page's controls.
+        // the Theme & colours page's controls, each a row of its own like the rest (#375).
         add(Entry("d:sub-colour", null) { previewable("d:sub-colour", "Colour") })
-        add(Entry("x:themeColors", "Theme & colours ${themeSummary(s)} dark light AMOLED black accent color colour wallpaper dynamic palette style hex mode different colours in dark mode separate dark theme monochrome") {
-            ThemeColorsContent(showPreview = false)
+        add(Entry("t:Mode", "Theme & colours ${themeSummary(s)} mode dark light system") {
+            InlineChoice(
+                "Mode", null,
+                listOf(Choice(ThemeMode.SYSTEM, "System"), Choice(ThemeMode.LIGHT, "Light"), Choice(ThemeMode.DARK, "Dark")),
+                s.themeMode, onSelect = ctrl::setThemeMode,
+            )
+        })
+        switch("AMOLED black", AMOLED_SUBTITLE, Icons.Rounded.DarkMode, s.amoled, ctrl::setAmoled)
+        switch("Different colours in dark mode", SEPARATE_DARK_SUBTITLE, Icons.Rounded.Contrast, s.separateDarkColors, ctrl::setSeparateDarkColors)
+        val colourTarget = colourTarget(editingDarkColours)
+        // With "Different colours in dark mode", the rows after it set the mode picked here.
+        if (s.separateDarkColors) add(Entry("t:Colours for", "Colours for light mode dark mode") {
+            InlineChoice(
+                "Colours for", null,
+                listOf(Choice(false, "Light mode"), Choice(true, "Dark mode")), colourTarget.editing,
+                subtitle = "The rows below set this mode's colours", onSelect = { editingDarkColours.value = it },
+            )
+        })
+        switch("Wallpaper colours", WALLPAPER_SUBTITLE, Icons.Rounded.Wallpaper, colourTarget.choice.useDynamicColor, colourTarget.setDynamic)
+        if (!colourTarget.choice.useDynamicColor) add(Entry("x:themeAccent", "Accent colour color custom hex") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(colourTarget.accentHeading, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(10.dp))
+                ThemeAccentSwatches(editingDarkColours)
+            }
+        })
+        add(Entry("x:themePalette", "Palette style tonal spot vibrant expressive fruit salad rainbow neutral monochrome") {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                Text(colourTarget.paletteHeading, style = MaterialTheme.typography.bodyLarge)
+                ThemePaletteRow(editingDarkColours)
+            }
         })
         add(Entry("d:sub-text", null) { previewable("d:sub-text", "Text") })
         add(Entry("t:App font", "App font ${s.appFont.label} ${AppFont.entries.joinToString(" ") { it.label }}") {
             InlineChoice("App font", Icons.Rounded.FontDownload, AppFont.entries.map { Choice(it, it.label) }, s.appFont, subtitle = s.appFont.description, onSelect = ctrl::setAppFont)
+        })
+        // One weight for post titles on cards and the post page (#378), or each style's own.
+        add(Entry("t:Post titles", "Post titles title weight bold regular font weight post page header") {
+            InlineChoice(
+                "Post titles", Icons.Rounded.FormatBold,
+                listOf(Choice(0, "Style's own"), Choice(1, "Bold"), Choice(2, "Regular")), s.postTitleWeight,
+                subtitle = when (s.postTitleWeight) {
+                    1 -> "Bold on cards and the post page alike"
+                    2 -> "Regular on cards and the post page alike"
+                    else -> "As each style draws them: bold on cards; Calm's post page in regular"
+                },
+                onSelect = ctrl::setPostTitleWeight,
+            )
         })
         tile("Font size", "${(s.textScale * 100).roundToInt()}% of normal", Icons.Rounded.FormatSize)
         add(Entry("fontSlider", null) {
@@ -838,6 +887,24 @@ fun SettingsList(
         // with Comments so its sample thread shows it (#349).
         add(Entry("t:Comment corner roundness", "Comment corner roundness ${s.commentCornerRoundness.label} round medium small square corners comments") {
             InlineChoice("Comment corner roundness", null, CornerRoundness.entries.map { Choice(it, it.label) }, s.commentCornerRoundness, onSelect = ctrl::setCommentCornerRoundness)
+        })
+        // Pictures, the initial, or nothing beside commenters' names (#364, #369):
+        // with Comments, a looks setting, so its sample thread shows it (#373).
+        add(Entry("t:Profile pictures in comments", "Profile pictures in comments avatar initials none hide commenters") {
+            val current = if (s.commentAvatarsHidden) 2 else if (s.commentAvatars) 0 else 1
+            InlineChoice(
+                "Profile pictures in comments", null,
+                listOf(Choice(0, "Pictures"), Choice(1, "Initials"), Choice(2, "None")), current,
+                subtitle = when (current) {
+                    0 -> "Commenters' profile pictures beside their names. A few more Reddit requests per thread"
+                    1 -> "The commenter's initial in a coloured circle instead of their picture"
+                    else -> "Nothing beside commenters' names; the name moves left"
+                },
+                onSelect = { v ->
+                    ctrl.setCommentAvatarsHidden(v == 2)
+                    if (v != 2) ctrl.setCommentAvatars(v == 0)
+                },
+            )
         })
         // …and theirs the floating chips.
         add(Entry("d:sub-chips", null) { previewable("d:sub-chips", "Floating filter chips") })
@@ -980,6 +1047,10 @@ fun SettingsList(
             },
         )
         switch(
+            "Join button on posts", "The + / ✓ at the top of a post: + joins its community, ✓ leaves it",
+            Icons.Rounded.GroupAdd, s.postJoinButton, ctrl::setPostJoinButton,
+        )
+        switch(
             "Tap a comment to collapse it",
             "Otherwise long-press. Comment text can't be selected while this is on",
             Icons.Rounded.UnfoldLess, s.tapToCollapse, ctrl::setTapToCollapse,
@@ -995,23 +1066,6 @@ fun SettingsList(
             else "Vote, Reply and the rest show when you tap a comment; the score stays by its time",
             Icons.Rounded.TouchApp, s.commentButtonsOnTap, ctrl::setCommentButtonsOnTap,
         )
-        // Pictures, the initial, or nothing beside commenters' names (#364, #369).
-        add(Entry("t:Profile pictures in comments", "Profile pictures in comments avatar initials none hide commenters") {
-            val current = if (s.commentAvatarsHidden) 2 else if (s.commentAvatars) 0 else 1
-            InlineChoice(
-                "Profile pictures in comments", null,
-                listOf(Choice(0, "Pictures"), Choice(1, "Initials"), Choice(2, "None")), current,
-                subtitle = when (current) {
-                    0 -> "Commenters' profile pictures beside their names. A few more Reddit requests per thread"
-                    1 -> "The commenter's initial in a coloured circle instead of their picture"
-                    else -> "Nothing beside commenters' names; the name moves left"
-                },
-                onSelect = { v ->
-                    ctrl.setCommentAvatarsHidden(v == 2)
-                    if (v != 2) ctrl.setCommentAvatars(v == 0)
-                },
-            )
-        })
         // Glow (and on the thread's post too), the edge line it replaced, or nothing (#141).
         val voteMarks = listOf(
             PickOption(1, "Glow", subtitle = "A soft glow in the vote's color, on the post too"),

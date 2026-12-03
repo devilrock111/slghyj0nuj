@@ -12,6 +12,25 @@ struct Release: Identifiable {
 /// 2.0 (the native app, with Reddit Home). Add the new release at the top
 /// with every release.
 let CHANGELOG = [
+    Release(version: "2.0.144", date: "Dec 2, 2026", highlights: [
+        "Comments: a video shows a preview of its first frame, in its own shape, instead of an empty box (#385)",
+    ]),
+    Release(version: "2.0.143", date: "Dec 2, 2026", highlights: [
+        "Post page: leaving a community with the ✓ button can be undone, and Settings › Posts & comments › Join button on posts hides it (#383)",
+    ]),
+    Release(version: "2.0.142", date: "Dec 2, 2026", highlights: [
+        "Messages: the bubble's tail on the first message of a run, and a new reply bar: one rounded field with Attach inside and a round Send beside it (#358)",
+        "Fixed: sending a new message failed with \"HTTP 401\" when signed in through the Reddit website",
+    ]),
+    Release(version: "2.0.141", date: "Dec 2, 2026", highlights: [
+        "Communities' ⋯ menu: Settings, and Hide read posts and Dark mode switches, as in Home's menu (#380)",
+    ]),
+    Release(version: "2.0.140", date: "Dec 2, 2026", highlights: [
+        "Videos: double-tap the left or right side to skip 10 seconds back or forward (#379)",
+        "Appearance › Post title weight: bold or regular titles in feeds and on the post page alike (#378)",
+        "Collapsed comments with a picture, GIF or video show its icon and label instead of the link (#377)",
+        "Appearance: the accent pickers have their own group (#375); Profile pictures in comments moved to Appearance › Comments (#373)",
+    ]),
     Release(version: "2.0.139", date: "Dec 1, 2026", highlights: [
         "What's new now has a button for r/IlayFR, Ilay's own community: news, help and ideas (#372)",
     ]),

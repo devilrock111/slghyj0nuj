@@ -265,6 +265,7 @@ data class Settings(
     val postFlairs: Boolean = true, // posts' flair chips on cards and the post page; off hides them (#359)
     val subredditIconsHidden: Boolean = false, // no community icon at all in posts' headers; the name moves left (#343)
     val postAvatars: Boolean = false, // the poster's picture on the subreddit icon (#270): one more request per page
+    val postJoinButton: Boolean = true, // the post page's + / ✓ button to join or leave its community (#383)
     val subredditPrefix: Boolean = true, // subreddit and user names show as "r/name" and "u/name" (else just "name", #97, #289); display only
     val sideBarUserPrefix: Boolean = true, // the side bar shows your name as "u/name" (else just "name", #167)
     val markReadOnScroll: Boolean = false, // a post scrolled past counts as read
@@ -288,6 +289,7 @@ data class Settings(
     val defaultCommentSort: String = "confidence", // reddit comment sort id
     val postDisplay: PostDisplay = PostDisplay.CALM,
     val postTextLines: Int = 0, // a post's text in feeds, in lines (#186); 0: the layout's own (2–3)
+    val postTitleWeight: Int = 0, // post titles on cards and the post page (#378): 0 the style's own, 1 bold, 2 regular
     val commentStyle: CommentStyle = CommentStyle.SAME,
     val swipeActions: Boolean = true,
     val floatingChips: Boolean = true, // feeds: filter chips float under the top bar past the list's own

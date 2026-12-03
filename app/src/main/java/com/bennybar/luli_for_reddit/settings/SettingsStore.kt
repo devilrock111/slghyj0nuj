@@ -56,6 +56,7 @@ class SettingsStore(private val p: Prefs) {
             postFlairs = b("postFlairs", d.postFlairs),
             postAvatars = b("postAvatars", d.postAvatars),
             subredditPrefix = b("subredditPrefix", d.subredditPrefix),
+            postJoinButton = b("postJoinButton", d.postJoinButton),
             sideBarUserPrefix = b("sideBarUserPrefix", d.sideBarUserPrefix),
             markReadOnScroll = b("markReadOnScroll", d.markReadOnScroll),
             swipePostStart = SwipeAction.parse(p.getString("swipePostStart"), SwipeAction.UPVOTE),
@@ -81,6 +82,7 @@ class SettingsStore(private val p: Prefs) {
             defaultCommentSort = p.getString("defaultCommentSort") ?: d.defaultCommentSort,
             postDisplay = idx(PostDisplay.entries.toTypedArray(), "postDisplay", d.postDisplay),
             postTextLines = p.getInt("postTextLines") ?: d.postTextLines,
+            postTitleWeight = (p.getInt("postTitleWeight") ?: d.postTitleWeight).takeIf { it in 0..2 } ?: 0,
             commentStyle = idx(CommentStyle.entries.toTypedArray(), "commentStyle", d.commentStyle),
             swipeActions = b("swipeActions", d.swipeActions),
             floatingChips = b("floatingChips", d.floatingChips),
@@ -240,6 +242,7 @@ class SettingsStore(private val p: Prefs) {
     fun setDefaultCommentSort(v: String) { p.setString("defaultCommentSort", v); set { it.copy(defaultCommentSort = v) } }
     fun setPostDisplay(v: PostDisplay) { p.setInt("postDisplay", v.ordinal); set { it.copy(postDisplay = v) } }
     fun setPostTextLines(v: Int) { p.setInt("postTextLines", v); set { it.copy(postTextLines = v) } }
+    fun setPostTitleWeight(v: Int) { p.setInt("postTitleWeight", v); set { it.copy(postTitleWeight = v) } }
     fun setCommentStyle(v: CommentStyle) { p.setInt("commentStyle", v.ordinal); set { it.copy(commentStyle = v) } }
     fun setSwipeActions(v: Boolean) { p.setBool("swipeActions", v); set { it.copy(swipeActions = v) } }
     fun setFloatingChips(v: Boolean) { p.setBool("floatingChips", v); set { it.copy(floatingChips = v) } }
@@ -318,6 +321,7 @@ class SettingsStore(private val p: Prefs) {
     fun setSubredditIconsHidden(v: Boolean) { p.setBool("subredditIconsHidden", v); set { it.copy(subredditIconsHidden = v) } }
     fun setPostFlairs(v: Boolean) { p.setBool("postFlairs", v); set { it.copy(postFlairs = v) } }
     fun setPostAvatars(v: Boolean) { p.setBool("postAvatars", v); set { it.copy(postAvatars = v) } }
+    fun setPostJoinButton(v: Boolean) { p.setBool("postJoinButton", v); set { it.copy(postJoinButton = v) } }
     fun setSubredditPrefix(v: Boolean) { p.setBool("subredditPrefix", v); set { it.copy(subredditPrefix = v) } }
     fun setSideBarUserPrefix(v: Boolean) { p.setBool("sideBarUserPrefix", v); set { it.copy(sideBarUserPrefix = v) } }
     fun setMarkReadOnScroll(v: Boolean) { p.setBool("markReadOnScroll", v); set { it.copy(markReadOnScroll = v) } }

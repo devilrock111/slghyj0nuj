@@ -1,5 +1,8 @@
 package com.bennybar.luli_for_reddit.feature.post
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import com.bennybar.luli_for_reddit.feature.media.CommentVideoStills
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.scaleIn
@@ -8,9 +11,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.rounded.Add
+import com.bennybar.luli_for_reddit.feature.inbox.InboxSnippet
+import com.bennybar.luli_for_reddit.feature.inbox.icon
 import com.bennybar.luli_for_reddit.feature.feed.JOIN
 import com.bennybar.luli_for_reddit.feature.feed.PosterBadge
 import androidx.compose.foundation.layout.offset
+import com.bennybar.luli_for_reddit.ui.theme.postTitleWeight
 import com.bennybar.luli_for_reddit.ui.theme.corner
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -1336,7 +1342,7 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
         Spacer(Modifier.height(12.dp))
         // Settings › Post page title (#342) on top of the titles' size.
         val titleStyle = MaterialTheme.typography.titleLarge
-        ScaledText(TextKind.TITLE) { Text(p.title, style = titleStyle.copy(fontSize = titleStyle.fontSize * settings.postPageTitleTextScale.toFloat(), fontWeight = FontWeight.Bold, lineHeight = 1.3.em)) }
+        ScaledText(TextKind.TITLE) { Text(p.title, style = titleStyle.copy(fontSize = titleStyle.fontSize * settings.postPageTitleTextScale.toFloat(), fontWeight = postTitleWeight(settings.postTitleWeight, FontWeight.Bold), lineHeight = 1.3.em)) }
         // Settings › Post flair off (#359): none on the post page either.
         p.linkFlair?.takeIf { settings.postFlairs }?.let {
             Spacer(Modifier.height(8.dp))
@@ -1475,9 +1481,10 @@ private fun CalmPostHeader(
                     }
                 }
             }
-            if (signedIn && joined != null) {
+            if (signedIn && joined != null && settings.postJoinButton) {
                 Spacer(Modifier.width(8.dp))
-                // + to join, ✓ to leave, as on the community page (#277, #306).
+                // + to join, ✓ to leave, as on the community page (#277, #306); hidden with
+                // Settings › Posts & comments › Join button on posts (#383).
                 val label = subredditName(p.subredditPrefixed.ifEmpty { "r/${p.subreddit}" })
                 FilledTonalIconToggleButton(
                     checked = joined,
@@ -1486,6 +1493,18 @@ private fun CalmPostHeader(
                         app.scope.launch {
                             try {
                                 app.repository.setSubscribed(p.subreddit, next)
+                                // One tap leaves, so leaving can be undone (#383).
+                                if (!next) nav.showSnackbar("Left $label", actionLabel = "Undo") {
+                                    joinedOverride = true
+                                    app.scope.launch {
+                                        try {
+                                            app.repository.setSubscribed(p.subreddit, true)
+                                        } catch (e: Exception) {
+                                            joinedOverride = false
+                                            nav.showActionError("join", e)
+                                        }
+                                    }
+                                }
                             } catch (e: Exception) {
                                 joinedOverride = !next
                                 nav.showActionError(if (next) "join" else "leave", e)
@@ -1507,7 +1526,7 @@ private fun CalmPostHeader(
                 p.title,
                 Modifier.padding(top = 14.dp),
                 fontSize = 24.sp * titleScale,
-                fontWeight = FontWeight.Normal,
+                fontWeight = postTitleWeight(settings.postTitleWeight, FontWeight.Normal),
                 lineHeight = 1.2.em,
                 letterSpacing = (-0.01).em,
             )
@@ -2438,15 +2457,26 @@ private fun CalmCommentRow(
                 }
             }
             if (collapsed) {
-                Text(
-                    comment.body.replace('\n', ' '),
-                    Modifier.padding(top = 4.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 13.sp,
-                    color = cs.onSurfaceVariant,
-                    fontStyle = FontStyle.Italic,
-                )
+                // Pictures, GIFs and videos read as their icon and word, not their link (#377), as in the Inbox.
+                val snippet = remember(comment.body) { InboxSnippet.of(comment.body) }
+                val media = snippet.media
+                if (media != null) {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(media.icon, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                        Spacer(Modifier.width(6.dp))
+                        Text(media.label, fontSize = 13.sp, color = cs.onSurfaceVariant, fontStyle = FontStyle.Italic)
+                    }
+                } else {
+                    Text(
+                        snippet.text,
+                        Modifier.padding(top = 4.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 13.sp,
+                        color = cs.onSurfaceVariant,
+                        fontStyle = FontStyle.Italic,
+                    )
+                }
                 return@Column
             }
             Column(
@@ -2839,8 +2869,26 @@ private fun CommentMedia(body: String, extra: List<android.net.Uri>, nav: AppNav
                 contentAlignment = Alignment.Center,
             ) {
                 if (video) {
-                    Box(Modifier.fillMaxWidth().height(120.dp).background(cs.surfaceContainerHighest))
-                    Icon(Icons.Rounded.PlayCircleFilled, "Play", Modifier.size(48.dp), tint = cs.onSurface.copy(alpha = 0.8f))
+                    // A Reddit-hosted video shows its first frame, in its own shape (#385).
+                    val redditId = uri.takeIf { it.host?.lowercase() == "v.redd.it" }?.pathSegments?.firstOrNull()
+                    val still by produceState(redditId?.let { CommentVideoStills.cached(it) }, redditId) {
+                        if (value == null && redditId != null) value = CommentVideoStills.load(redditId)
+                    }
+                    val frame = still?.frame
+                    if (frame != null) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val h = (maxWidth / still!!.aspect.coerceIn(0.3f, 3f)).coerceAtMost(260.dp)
+                            Image(
+                                frame.asImageBitmap(), null,
+                                Modifier.fillMaxWidth().height(h).background(Color.Black),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
+                        Icon(Icons.Rounded.PlayCircleFilled, "Play", Modifier.size(48.dp), tint = Color.White.copy(alpha = 0.9f))
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(120.dp).background(cs.surfaceContainerHighest))
+                        Icon(Icons.Rounded.PlayCircleFilled, "Play", Modifier.size(48.dp), tint = cs.onSurface.copy(alpha = 0.8f))
+                    }
                 } else {
                     var failed by remember(uri) { mutableStateOf(false) }
                     var loaded by remember(uri) { mutableStateOf(false) }

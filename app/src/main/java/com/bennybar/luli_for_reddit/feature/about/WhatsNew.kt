@@ -55,6 +55,44 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.144", "Dec 2, 2026",
+        listOf(
+            "Comments: a video shows a preview of its first frame, in its own shape, instead of an empty box (#385)",
+        ),
+    ),
+    Release(
+        "2.0.143", "Dec 2, 2026",
+        listOf(
+            "Post page: leaving a community with the ✓ button can be undone, and Settings › Posts & comments › Join button on posts hides it (#383)",
+            "Recent apps shows \"Ilay\", like the home screen (#382)",
+        ),
+    ),
+    Release(
+        "2.0.142", "Dec 2, 2026",
+        listOf(
+            "Messages: the bubble's tail on the first message of a run, and a new reply bar: one rounded field with Attach inside and a round Send beside it (#358)",
+            "Appearance: each colour setting is a row of its own, like the rest of Settings (#375)",
+            "Fixed: sending a new message failed with \"HTTP 401\" when signed in through the Reddit website",
+        ),
+    ),
+    Release(
+        "2.0.141", "Dec 2, 2026",
+        listOf(
+            "Communities' ⋯ menu: Settings, and Hide read posts and Dark mode switches, as in Home's menu (#380)",
+        ),
+    ),
+    Release(
+        "2.0.140", "Dec 2, 2026",
+        listOf(
+            "Videos: double-tap the left or right side to skip 10 seconds back or forward; keep tapping to skip more (#379)",
+            "Appearance › Post title weight: bold or regular titles in feeds and on the post page alike (#378)",
+            "Collapsed comments with a picture, GIF or video show its icon and label instead of the link (#377)",
+            "Buttons and chips show their press animation on a normal tap too (#376)",
+            "Appearance: the accent and palette settings have their own card, under the Light/Dark mode switch (#375)",
+            "Profile pictures in comments moved to Appearance › Comments (#373)",
+        ),
+    ),
+    Release(
         "2.0.139", "Dec 1, 2026",
         listOf(
             "What's new now has a button for r/IlayFR, Ilay's own community: news, help and ideas (#372)",

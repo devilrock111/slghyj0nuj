@@ -290,6 +290,7 @@ struct Settings: Equatable, Sendable {
     var subredditIcons = true // cards show the subreddit's icon (else its first letter)
     var subredditIconsHidden = false // no community icon at all in posts' headers; the name moves left (#343)
     var postFlairs = true // posts' flair chips on cards and the post page; off hides them (#359)
+    var postJoinButton = true // the post page's + / ✓ button to join or leave its community (#383)
     var subredditPrefix = true // subreddit and user names show as "r/name" and "u/name" (else just "name", #97, #289); display only
     var postAvatars = false // the poster's picture on the subreddit icon (#270): one more request per page
     var sideBarUserPrefix = true // the side bar shows your name as "u/name" (else just "name", #167)
@@ -309,6 +310,7 @@ struct Settings: Equatable, Sendable {
     var defaultCommentSort = "confidence" // reddit comment sort id
     var postDisplay: PostDisplay = .calm
     var postTextLines = 0 // a post's text in feeds, in lines (#186); 0: the layout's own (2–3)
+    var postTitleWeight = 0 // post titles on cards and the post page (#378): 0 the style's own, 1 bold, 2 regular
     var commentStyle: CommentStyle = .same
     var swipeActions = true
     var floatingChips = true // Home: filter chips float under the top bar past the list's own

@@ -47,6 +47,7 @@ final class SettingsStore {
         s.subredditIconsHidden = b("subredditIconsHidden", s.subredditIconsHidden)
         s.postFlairs = b("postFlairs", s.postFlairs)
         s.subredditPrefix = b("subredditPrefix", s.subredditPrefix)
+        s.postJoinButton = b("postJoinButton", s.postJoinButton)
         s.postAvatars = b("postAvatars", s.postAvatars)
         s.sideBarUserPrefix = b("sideBarUserPrefix", s.sideBarUserPrefix)
         s.markReadOnScroll = b("markReadOnScroll", s.markReadOnScroll)
@@ -69,6 +70,7 @@ final class SettingsStore {
         s.defaultCommentSort = p.getString("defaultCommentSort") ?? s.defaultCommentSort
         s.postDisplay = idx("postDisplay", s.postDisplay)
         s.postTextLines = p.getInt("postTextLines") ?? s.postTextLines
+        if let w = p.getInt("postTitleWeight"), (0...2).contains(w) { s.postTitleWeight = w }
         s.commentStyle = idx("commentStyle", s.commentStyle)
         s.swipeActions = b("swipeActions", s.swipeActions)
         s.floatingChips = b("floatingChips", s.floatingChips)
@@ -208,6 +210,7 @@ final class SettingsStore {
     func setDefaultCommentSort(_ v: String) { p.setString("defaultCommentSort", v); set { $0.defaultCommentSort = v } }
     func setPostDisplay(_ v: PostDisplay) { p.setInt("postDisplay", v.rawValue); set { $0.postDisplay = v } }
     func setPostTextLines(_ v: Int) { p.setInt("postTextLines", v); set { $0.postTextLines = v } }
+    func setPostTitleWeight(_ v: Int) { p.setInt("postTitleWeight", v); set { $0.postTitleWeight = v } }
     func setCommentStyle(_ v: CommentStyle) { p.setInt("commentStyle", v.rawValue); set { $0.commentStyle = v } }
     func setSwipeActions(_ v: Bool) { p.setBool("swipeActions", v); set { $0.swipeActions = v } }
     func setFloatingChips(_ v: Bool) { p.setBool("floatingChips", v); set { $0.floatingChips = v } }
@@ -290,6 +293,7 @@ final class SettingsStore {
     func setSubredditIcons(_ v: Bool) { p.setBool("subredditIcons", v); set { $0.subredditIcons = v } }
     func setSubredditIconsHidden(_ v: Bool) { p.setBool("subredditIconsHidden", v); set { $0.subredditIconsHidden = v } }
     func setPostFlairs(_ v: Bool) { p.setBool("postFlairs", v); set { $0.postFlairs = v } }
+    func setPostJoinButton(_ v: Bool) { p.setBool("postJoinButton", v); set { $0.postJoinButton = v } }
     func setSubredditPrefix(_ v: Bool) { p.setBool("subredditPrefix", v); set { $0.subredditPrefix = v } }
     func setPostAvatars(_ v: Bool) { p.setBool("postAvatars", v); set { $0.postAvatars = v } }
     func setSideBarUserPrefix(_ v: Bool) { p.setBool("sideBarUserPrefix", v); set { $0.sideBarUserPrefix = v } }

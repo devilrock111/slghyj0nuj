@@ -109,6 +109,8 @@ private let settingsMoves: [String: (section: String, group: Int)] = [
     "Font size": ("Appearance", 2), "Post titles": ("Appearance", 2), "Post text": ("Appearance", 2), "Reset text sizes": ("Appearance", 2),
     // With Comments, so its Preview (a sample thread) shows it (#349).
     "Comments": ("Appearance", 3), "Comment corner roundness": ("Appearance", 3),
+    // A looks setting, so with Comments too (#373).
+    "Profile pictures in comments": ("Appearance", 3),
     "App icon": ("Appearance", 4), "Floating filter chips": ("Appearance", 4),
     "u/ before your name in the side bar": ("Appearance", 4),
     // Navigation: the tabs and side bar, then the top bar.
@@ -447,24 +449,33 @@ struct SettingsCatalog {
     private func appearance(_ b: RowBuilder) {
         b.section("Appearance")
         b.choice("Theme", value: s.themeMode, options: ThemeMode.allCases.map { PickOption(value: $0, label: themeLabel($0)) }, set: ctrl.setThemeMode)
-        b.custom("accent", title: "Accent color", search: "Accent color") {
-            AccentPicker(title: s.separateDarkColors ? "Light mode accent" : "Accent color", selected: s.seedColor, set: ctrl.setSeedColor)
-        }
         // #356: dark mode can have an accent of its own.
         b.toggle(
             "Different accent in dark mode",
             "Pick dark mode's accent on its own",
             s.separateDarkColors, set: ctrl.setSeparateDarkColors
         )
+        // The accents in a group of their own (#375), so with the switch above on, the
+        // light and dark ones read as a pair rather than more theme rows.
+        b.divider()
+        b.custom("accent", title: "Accent color", search: "Accent color") {
+            AccentPicker(title: s.separateDarkColors ? "Light mode accent" : "Accent color", selected: s.seedColor, set: ctrl.setSeedColor)
+        }
         if s.separateDarkColors {
             b.custom("darkAccent", title: "Dark mode accent", search: "Dark mode accent color separate different colours") {
                 AccentPicker(title: "Dark mode accent", selected: s.darkSeedColor, set: ctrl.setDarkSeedColor)
             }
         }
+        b.divider()
         b.custom("appIcon", title: "App icon", search: "App icon home screen colour") { AppIconRow(current: AppIcon.parse(s.appIcon)) }
         b.custom("fontSize", title: "Font size", search: "Font size text \(Int((s.textScale * 100).rounded()))% of normal") {
             FontSizeRow(scale: s.textScale)
         }
+        // #378: one weight for post titles on cards and the post page, or each style's own.
+        b.choice("Post title weight", s.postTitleWeight == 0 ? "Bold on cards, regular on the post page" : "The same on cards and the post page",
+                 value: s.postTitleWeight,
+                 options: [PickOption(value: 0, label: "Style's own"), PickOption(value: 1, label: "Bold"), PickOption(value: 2, label: "Regular")],
+                 set: ctrl.setPostTitleWeight)
         // #234: titles, post text and comments each on top of the app's size.
         b.custom("titleTextScale", title: "Post titles", search: "Post titles text size font bigger smaller") {
             TextScaleRow(label: "Post titles", scale: s.titleTextScale, set: ctrl.setTitleTextScale)
@@ -516,6 +527,7 @@ struct SettingsCatalog {
             "Default comment sort", value: s.defaultCommentSort,
             options: COMMENT_SORTS.map { PickOption(value: $0.id, label: $0.label) }, set: ctrl.setDefaultCommentSort
         )
+        b.toggle("Join button on posts", "The + / ✓ at the top of a post: + joins its community, ✓ leaves it", s.postJoinButton, set: ctrl.setPostJoinButton)
         b.picker("Thread buttons position", value: s.threadFabPosition, options: ThreadFabPosition.allCases.map { PickOption(value: $0, label: $0.label) }, set: ctrl.setThreadFabPosition)
         b.toggle("Next comment button", "Jump to the next top-level comment in threads (long-press: the previous one)", s.threadJumpNext, set: ctrl.setThreadJumpNext)
         b.toggle("Hide thread buttons while scrolling", "They step aside while your finger scrolls a thread and come back when it stops", s.threadButtonsHideOnScroll, set: ctrl.setThreadButtonsHideOnScroll)
