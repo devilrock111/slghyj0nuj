@@ -12,6 +12,19 @@ struct Release: Identifiable {
 /// 2.0 (the native app, with Reddit Home). Add the new release at the top
 /// with every release.
 let CHANGELOG = [
+    Release(version: "2.0.152", date: "Dec 7, 2026", highlights: [
+        "Your flair in a community: each choice shows as the flair itself, with its emoji and colours; your flair shows the same way (#405)",
+        "Colour a user: ⋯ on their profile › Colour user, and their name shows on that colour in comments and on posts; only on this device (#406)",
+    ]),
+    Release(version: "2.0.151", date: "Dec 7, 2026", highlights: [
+        "Opening Ilay before the network is up, the feed tries again after a few seconds instead of keeping the saved posts until a pull (#393)",
+    ]),
+    Release(version: "2.0.150", date: "Dec 7, 2026", highlights: [
+        "Settings › Appearance › Comments: Comment style, Vote indicator (was Mark what you voted on) and Comment buttons only on tap, shown in the preview; the text size is now called Comment body (#400)",
+        "Threads: a New comments button switch hides the \"X new\" button (#401)",
+        "Post page: the comment sort is joined to the comment count, your post's Edit to Join, and Sort comments is in ⋯ too (#402)",
+        "Settings: Saved tab in Profile is back under Navigation",
+    ]),
     Release(version: "2.0.147", date: "Dec 6, 2026", highlights: [
         "Feed previews no longer show \"&#x200B;\" on some posts (#390)",
         "Coming back to Ilay, the feed's reload tries again if the network isn't ready yet (#393)",

@@ -55,6 +55,29 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.152", "Dec 7, 2026",
+        listOf(
+            "Press shapes on more buttons: Follow and Join, the profile sort, Explore's Popular / All and feed chips, Collapse / Expand, the reply sheet's buttons, Post and Send (#404)",
+            "Your flair in a community: each choice shows as the flair itself, with its emoji and colours, in grouped rows; your flair shows the same way (#405)",
+            "Colour a user: ⋯ on their profile › Colour user, and their name shows on that colour in comments and on posts; only on this device (#406)",
+        ),
+    ),
+    Release(
+        "2.0.151", "Dec 7, 2026",
+        listOf(
+            "Opening Ilay before the network is up, the feed tries again after a few seconds instead of keeping the saved posts until a pull (#393)",
+        ),
+    ),
+    Release(
+        "2.0.150", "Dec 7, 2026",
+        listOf(
+            "Settings › Appearance › Comments: Comment style, Vote indicator (was Mark what you voted on) and Comment buttons only on tap, shown in the preview; the text size is now called Comment body (#400)",
+            "Threads: a New comments button switch hides the \"X new\" button (#401)",
+            "Post page: the comment sort is joined to the comment count, your post's Edit to Join, and Sort comments is in ⋯ too (#402)",
+            "Send buttons keep their colour while sending instead of turning grey (#403)",
+        ),
+    ),
+    Release(
         "2.0.149", "Dec 6, 2026",
         listOf(
             "Floating chips slide over the status bar's fade instead of under it (#396)",
