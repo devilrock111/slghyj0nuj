@@ -55,6 +55,31 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.149", "Dec 6, 2026",
+        listOf(
+            "Floating chips slide over the status bar's fade instead of under it (#396)",
+            "A plain launch screen: just the Ilay mark, no circle (#397)",
+            "Subreddits: the rules are a rounded group with the press effect, and the ⋯ menu pairs its buttons and shows Theme and Hide read posts only if Home's menu does (#398)",
+            "Top bar menus: buttons round out when pressed, the picked layout is a soft pill, and Dark mode is now a System / Light / Dark choice (#399)",
+            "Floating buttons round out when pressed (#392)",
+        ),
+    ),
+    Release(
+        "2.0.148", "Dec 6, 2026",
+        listOf(
+            "Press shapes everywhere: Inbox, History, Drafts, Explore, Search, profile comments and menus round a pressed row out like Settings; post cards square off when pressed or held; chips and Calm's vote buttons show a quick tap too (#392)",
+            "Appearance: the comments preview follows Profile pictures in comments (#395)",
+        ),
+    ),
+    Release(
+        "2.0.147", "Dec 6, 2026",
+        listOf(
+            "Feed previews no longer show \"&#x200B;\" on some posts (#390)",
+            "Settings: a pressed row rounds its corners, like the rest of Material 3 Expressive (#392)",
+            "Coming back to Ilay, the feed's reload tries again if the network isn't ready yet (#393)",
+        ),
+    ),
+    Release(
         "2.0.146", "Dec 3, 2026",
         listOf(
             "Mini cards: Settings › Appearance › Thumbnail on the left puts the picture before the title, with smaller buttons (#389)",

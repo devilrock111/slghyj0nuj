@@ -1,5 +1,6 @@
 package com.bennybar.luli_for_reddit.feature.settings
 
+import com.bennybar.luli_for_reddit.ui.groupRowClip
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -1636,14 +1637,7 @@ fun SettingsList(
                 Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = if (last) 0.dp else 2.dp)
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = if (first) 24.dp else 4.dp,
-                            topEnd = if (first) 24.dp else 4.dp,
-                            bottomStart = if (last) 24.dp else 4.dp,
-                            bottomEnd = if (last) 24.dp else 4.dp,
-                        ),
-                    )
+                    .groupRowClip(first, last)
                     .background(cs.surfaceContainerLow),
             ) { e.content() }
         }
