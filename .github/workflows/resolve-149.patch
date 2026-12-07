@@ -1,0 +1,19 @@
+--- a/app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/SnippetMarkdown.kt
++++ b/app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/SnippetMarkdown.kt
+@@ -28,16 +28,11 @@
+  * `**` and `>!` showing; links as their words, headings bold, quote marks dropped.
+  * Not the thread's full markdown: a cheap pass for a few lines. Pure, so it's tested.
+  */
+-<<<<<<< HEAD
+ fun snippetMarkdown(text: String, spoiler: Color, revealSpoilers: Boolean = false): AnnotatedString = buildAnnotatedString {
+-    val decoded = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+-=======
+-fun snippetMarkdown(text: String, spoiler: Color): AnnotatedString = buildAnnotatedString {
+     // Every entity, so "&#x200B;" (Reddit's spacer, a zero-width space) isn't shown as text
+     // (#390); the blank lines such spacers make are dropped, not left as an empty line.
+     val decoded = decodeEntities(text).replace("\u200B", "")
+         .replace(Regex("\n[ \t]*(\n[ \t]*)+"), "\n\n").trim()
+->>>>>>> upstream/main
+     decoded.split('\n').forEachIndexed { n, raw ->
+         if (n > 0) append('\n')
+         var line = raw

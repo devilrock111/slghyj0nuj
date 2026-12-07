@@ -1,0 +1,59 @@
+# One-time workflow: merge upstream v2.0.149 into fork main.
+# The merge has 1 known conflict (SnippetMarkdown.kt); it is resolved by the
+# included patch (resolve-149.patch), which keeps BOTH sides (the fork's
+# revealSpoilers param and upstream's full entity decoding from #390).
+# The resulting tree must exactly match the locally verified merge result
+# (hash below); otherwise the job fails WITHOUT pushing. The patch and this
+# workflow delete themselves in the merge commit, so main stays clean.
+name: Sync upstream v2.0.149 (one-time)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  merge-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out fork main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge upstream, apply resolution patch, verify, push
+        run: |
+          set -e
+          git config user.name "devilrock111"
+          git config user.email "devilrock111@users.noreply.github.com"
+          git remote add upstream https://github.com/bennybar/LuliReddit.git
+          git fetch upstream main
+          git checkout main
+          cp .github/workflows/resolve-149.patch /tmp/resolve-149.patch
+          # Merge; the 1 known conflict (SnippetMarkdown.kt) is expected.
+          git merge --no-commit --no-ff upstream/main || true
+          git apply /tmp/resolve-149.patch
+          # Remove the one-time files so the merge commit is clean.
+          git rm -q .github/workflows/resolve-149.patch .github/workflows/sync-upstream-149.yml
+          git add -A
+          # Safety checks: no conflict markers anywhere in the Kotlin source.
+          if grep -rE '<<<<<<<|>>>>>>>' app/src/main/java/com/bennybar/luli_for_reddit/ --include='*.kt'; then
+            echo "ERROR: conflict markers remain; aborting without pushing."
+            exit 1
+          fi
+          # The resolution kept both sides: fork's revealSpoilers param and
+          # upstream's full entity decoding (#390).
+          grep -q 'fun snippetMarkdown(text: String, spoiler: Color, revealSpoilers: Boolean = false)' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/SnippetMarkdown.kt
+          grep -q 'decodeEntities(text)' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/SnippetMarkdown.kt
+          # Both custom Settings switches still present.
+          grep -q 'miniThumbDirectFullscreen' app/src/main/java/com/bennybar/luli_for_reddit/feature/settings/SettingsScreen.kt
+          grep -q 'forceShowHidden' app/src/main/java/com/bennybar/luli_for_reddit/feature/settings/SettingsScreen.kt
+          # All 4 SpoilerOr call sites pass the Settings param; none bare.
+          [ "$(grep -c 'SpoilerOr(p, s)' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/PostCard.kt)" = "4" ]
+          ! grep -q 'SpoilerOr(p)' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/PostCard.kt
+          # Spoiler reveal + quote handling intact.
+          grep -q 'revealSpoilers' app/src/main/java/com/bennybar/luli_for_reddit/feature/markdown/RedditMarkdown.kt
+          grep -q 'onQuote' app/src/main/java/com/bennybar/luli_for_reddit/feature/markdown/RedditMarkdown.kt
+          # The merged tree must exactly match the locally verified result.
+          TREE=$(git write-tree)
+          [ "$TREE" = "0053da1efe3442deb4574dbcd3d41965da1d308d" ] || { echo "ERROR: unexpected merge tree $TREE; aborting without pushing."; exit 1; }
+          git commit -m "Sync upstream v2.0.149"
+          git merge-base --is-ancestor upstream/main HEAD || { echo "ERROR: upstream not merged"; exit 1; }
+          git push origin main
