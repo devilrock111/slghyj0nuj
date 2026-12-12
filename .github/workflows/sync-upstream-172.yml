@@ -32,6 +32,9 @@ jobs:
           # Merge upstream v2.0.172 exactly; the 2 known conflicts
           # (ContentFilters.kt, PostListView.kt) are expected.
           git merge --no-commit --no-ff 642c2a1e27c4439c501b8f2e0ed2a7ef2cc8cbca || true
+          # Conflict-marker labels differ (local merge used upstream/main,
+          # CI merges by hash); normalize before applying the patch.
+          sed -i 's|^>>>>>>> .*|>>>>>>> upstream/main|' app/src/main/java/com/bennybar/luli_for_reddit/state/ContentFilters.kt app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/PostListView.kt
           git apply /tmp/resolve-172.patch
           # Remove the one-time files so the merge commit is clean.
           git rm -q .github/workflows/resolve-172.patch .github/workflows/sync-upstream-172.yml
