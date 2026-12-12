@@ -162,8 +162,10 @@ struct CommentRowView: View {
                         Text(verbatim: snippet.text).lineLimit(1)
                     }
                 }
-                .font(.footnote.italic())
+                // In the comment's own font and size (15pt, Settings › text size), only greyed (#434).
+                .font(.system(size: 15))
                 .foregroundStyle(.secondary)
+                .textSize(app: env.textScale, kind: env.commentTextScale)
             } else {
                 body(of: c)
                     .contentShape(.rect)
@@ -196,7 +198,7 @@ struct CommentRowView: View {
                 if env.calm, !app.settings.value.commentAvatarsHidden { AuthorDot(name: c.author) }
                 Text(verbatim: c.author)
                     .font(.footnote.weight(env.calm ? .medium : .semibold))
-                    .foregroundStyle(nameColor)
+                    .foregroundStyle(userPillText(c.author) ?? nameColor)
                     .lineLimit(1)
                     .userPill(c.author)
             }
@@ -204,9 +206,10 @@ struct CommentRowView: View {
             .onTapGesture {
                 if c.author != "[deleted]" { app.navigator.openUser(c.author) }
             }
-            if row.isOp { Tag("OP", tint: env.accent) }
+            // Over the name's priority: the name truncates, not "NEW" to "NE" (#412).
+            if row.isOp, app.settings.value.commentBadges { Tag("OP", tint: env.accent).layoutPriority(2) }
             if c.stickied { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.green).accessibilityLabel("Pinned") }
-            if let flair = c.authorFlair { FlairChip(flair: flair) }
+            if let flair = c.authorFlair, app.settings.value.userFlairsComments { FlairChip(flair: flair) }
             Text(verbatim: "· \(timeAgo(c.createdUtc))")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -221,8 +224,11 @@ struct CommentRowView: View {
                     .lineLimit(1)
                     .layoutPriority(1)
             }
-            if row.isNew { Tag("NEW", tint: .orange) }
             Spacer(minLength: 0)
+            // New since your last visit: a dot at the row's end (#415), in place of a "NEW" label.
+            if row.isNew, app.settings.value.commentBadges {
+                Circle().fill(.orange).frame(width: 8, height: 8).accessibilityLabel("New")
+            }
             if row.collapsed {
                 if env.calm {
                     GlassPill(symbol: "arrow.up.and.line.horizontal.and.arrow.down", label: "Expand", haptic: true) { actions.toggle(c) }
@@ -519,9 +525,9 @@ private struct Tag: View {
         Text(verbatim: text)
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(tint)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(tint.opacity(0.14), in: .rect(cornerRadius: 4))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(tint.opacity(0.14), in: .capsule) // a pill, as coloured names (#415)
             .fixedSize()
     }
 }
@@ -572,9 +578,10 @@ struct FlairChip: View {
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1)
-        .background(.tint.opacity(0.16), in: .rect(cornerRadius: 4)) // tinted, as post flairs (#131)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        // A tinted pill, as coloured names (#415); grey was too faint.
+        .background(.tint.opacity(0.16), in: .capsule)
         .frame(maxWidth: 180, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }

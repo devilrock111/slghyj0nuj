@@ -39,16 +39,25 @@ data class ContentFilters(
      * [showNsfw] (Settings › Show all hidden content) lifts only the
      * Hide-NSFW part: NSFW posts show instead of being filtered out.
      */
-    fun hides(p: Post, viewingSubreddit: String? = null, showNsfw: Boolean = false): Boolean {
-        if (hideNsfw && !showNsfw && p.over18) return true
+    fun hides(p: Post, viewingSubreddit: String? = null, showNsfw: Boolean = false): Boolean =
+        rule(p, viewingSubreddit, showNsfw) != null
+
+    /**
+     * The filter that hides [p], as (type, value): ("nsfw", ""), ("subreddit", name),
+     * ("keyword", word), ("domain", d) or ("flair", f); null if none does. Named for
+     * "N posts hidden" (#419), which says which filter hid what. [showNsfw]
+     * (Settings › Show all hidden content) lifts only the Hide-NSFW part.
+     */
+    fun rule(p: Post, viewingSubreddit: String? = null, showNsfw: Boolean = false): Pair<String, String>? {
+        if (hideNsfw && !showNsfw && p.over18) return "nsfw" to ""
         val sub = p.subreddit.lowercase()
-        if (sub in subreddits && viewingSubreddit?.lowercase() != sub) return true
-        if (keywordRegex?.containsMatchIn(p.title) == true) return true
+        if (sub in subreddits && viewingSubreddit?.lowercase() != sub) return "subreddit" to sub
+        keywordRegex?.find(p.title)?.let { m -> return "keyword" to (keywords.firstOrNull { it.equals(m.value, ignoreCase = true) } ?: m.value.lowercase()) }
         val domain = p.domain.lowercase()
-        if (domains.any { it.isNotEmpty() && domain.contains(it) }) return true
+        domains.firstOrNull { it.isNotEmpty() && domain.contains(it) }?.let { return "domain" to it }
         val flair = (p.linkFlairText ?: "").lowercase()
-        if (flair.isNotEmpty() && flairs.any { it.isNotEmpty() && flair.contains(it) }) return true
-        return false
+        if (flair.isNotEmpty()) flairs.firstOrNull { it.isNotEmpty() && flair.contains(it) }?.let { return "flair" to it }
+        return null
     }
 
     /**

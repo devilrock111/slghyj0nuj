@@ -311,10 +311,15 @@ private struct PosterHeader: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(row.authorLabel)
             VStack(alignment: .leading, spacing: 1) {
-                Button(action: a.openAuthor) {
-                    Text(row.authorLabel).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1).userPill(row.post.author)
+                HStack(spacing: 6) {
+                    Button(action: a.openAuthor) {
+                        Text(row.authorLabel).font(.subheadline.weight(.medium)).foregroundStyle(userPillText(row.post.author) ?? .primary).lineLimit(1).userPill(row.post.author)
+                    }
+                    .buttonStyle(.plain)
+                    .layoutPriority(1)
+                    // The poster's flair in this community (#415).
+                    if let flair = row.post.authorFlair, app.settings.value.userFlairsPosts { FlairChip(flair: flair) }
                 }
-                .buttonStyle(.plain)
                 Button(action: a.openSubreddit) {
                     Text(row.subredditLabel).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -641,16 +646,21 @@ private struct CalmHeader: View {
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Button(action: a.openAuthor) {
-                        HStack(spacing: 0) {
-                            Text(row.authorLabel).userPill(row.post.author)
-                            Text(" · \(row.timeLabel)")
+                    HStack(spacing: 6) {
+                        Button(action: a.openAuthor) {
+                            HStack(spacing: 0) {
+                                Text(row.authorLabel).userPill(row.post.author)
+                                Text(" · \(row.timeLabel)")
+                            }
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(row.authorLabel) · \(row.timeLabel)")
                         }
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(row.authorLabel) · \(row.timeLabel)")
+                        .buttonStyle(.plain)
+                        .layoutPriority(1)
+                        // The poster's flair in this community (#415); it gives way to the name.
+                        if let flair = row.post.authorFlair, app.settings.value.userFlairsPosts { FlairChip(flair: flair) }
                     }
-                    .buttonStyle(.plain)
                 }
             }
             Spacer(minLength: 0)
@@ -779,8 +789,23 @@ private struct TextBelowTitle: View {
         // A Reddit Home card gets its flair with the full post a moment later: fade it in.
         ZStack(alignment: .leading) {
             if !row.flair.isEmpty {
-                FlairView(runs: row.flair, symbol: row.config.display.isCalm ? row.flairSymbol : nil).padding(.top, 6)
+                // Opens the community's posts with this flair (#437): its search, the flair as a
+                // tag in the field, newest first.
+                if let text = row.post.linkFlairText, !text.contains("\"") {
+                    Button {
+                        flairLooks[text] = row.flair
+                        app.navigator.push(.search(subreddit: row.post.subreddit, query: "flair_name:\"\(text)\"", sort: "new"))
+                    } label: {
+                        FlairView(runs: row.flair, symbol: row.config.display.isCalm ? row.flairSymbol : nil)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows the community's posts with this flair")
+                    .padding(.top, 6)
                     .transition(.opacity)
+                } else {
+                    FlairView(runs: row.flair, symbol: row.config.display.isCalm ? row.flairSymbol : nil).padding(.top, 6)
+                        .transition(.opacity)
+                }
             }
         }
         .animation(.easeOut(duration: 0.25), value: row.flair.isEmpty)
@@ -942,6 +967,12 @@ private struct CardMedia: View {
         case .none, .thumbnail:
             EmptyView()
         case let .image(url, height, pixels, play, pill):
+            // A spoiler / NSFW video once revealed plays as the others (#418).
+            if row.blur, RevealedMedia.shared.contains(row.id), autoplayNow(app.settings.value), let clip = inlineClip(row.post) {
+                InlineVideo(url: clip, height: height, poster: url?.absoluteString, page: row.post.url, silent: row.post.type == .gif, onTap: a.openMedia)
+                    .clipShape(.rect(cornerRadius: radius))
+                    .zoomSource()
+            } else {
             // No `.id(row.id)`: it rebuilt the image view on every cell reuse. NsfwBlur
             // keys its reveal by `id` instead.
             NsfwBlur(blur: row.blur, blurredImageUrl: row.post.blurredPreviewUrl, label: row.blurLabel, id: row.id, radius: radius) {
@@ -957,6 +988,7 @@ private struct CardMedia: View {
                         .zoomSource()
                 }
                 .buttonStyle(.plain)
+            }
             }
         case let .video(url, poster, height):
             InlineVideo(url: url, height: height, poster: poster, page: row.post.url, silent: row.post.type == .gif, onTap: a.openMedia)

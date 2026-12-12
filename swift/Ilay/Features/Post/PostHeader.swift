@@ -212,7 +212,8 @@ struct PostHeaderView: View {
                     nav.openSubreddit(post.subreddit)
                 } label: {
                     Text(verbatim: subredditName(post.subredditPrefixed.nilIfEmpty ?? post.subreddit, prefix: app.settings.value.subredditPrefix))
-                        .font(.subheadline.weight(.medium))
+                        // The bar's weight (.headline), so it doesn't change as it goes up (#417).
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
@@ -232,7 +233,7 @@ struct PostHeaderView: View {
                         .accessibilityLabel(Text(verbatim: "\(userName(post.author, prefix: app.settings.value.subredditPrefix)) · \(timeAgo(post.createdUtc))"))
                     }
                     .buttonStyle(.plain)
-                    if let flair = post.authorFlair { FlairChip(flair: flair) }
+                    if let flair = post.authorFlair, app.settings.value.userFlairsPosts { FlairChip(flair: flair) }
                 }
             }
             Spacer(minLength: 0)
@@ -243,7 +244,10 @@ struct PostHeaderView: View {
 
     /// Join's state, when its button shows.
     private var joinShown: Bool? {
-        let joined = model.joinedOverride ?? model.about?.userIsSubscriber
+        // Until the about answers, the subscriptions already loaded say it: Join showed only
+        // with the comments, popping in beside the name (#424).
+        let known = app.repository.loadedSubscriptions.map { $0.contains { $0.name.caseInsensitiveCompare(post.subreddit) == .orderedSame } }
+        let joined = model.joinedOverride ?? model.about?.userIsSubscriber ?? known
         return !app.session.username.isEmpty && app.settings.value.postJoinButton ? joined : nil
     }
 
@@ -489,7 +493,8 @@ private struct PostMediaView: View {
         } else if p.type == .gallery, !p.gallery.isEmpty {
             // A spoiler / NSFW gallery covers each image, so it still swipes (#165).
             Group {
-                if p.gallery.count > 1 {
+                // Settings › Appearance › Gallery carousel, as on the cards (#427).
+                if p.gallery.count > 1 && app.settings.value.feedGalleryCarousel {
                     GalleryM3Carousel(images: p.gallery, title: p.title, cover: blur ? label : nil, revealKey: p.id, placeholder: standIn, radius: scaleCorner(28, factor))
                 } else {
                     GalleryCarousel(images: p.gallery, title: p.title, radius: radius, cover: blur ? label : nil, revealKey: p.id, placeholder: standIn)
@@ -534,14 +539,15 @@ private struct PostMediaView: View {
                 guard let w = p.previewWidth, let h = p.previewHeight, h > 0 else { return 16.0 / 9.0 }
                 return min(max(CGFloat(w) / CGFloat(h), 0.5), 2)
             }()
-            if p.type == .gif, let clip = p.gifMp4Url, !blur, autoplayNow(app.settings.value) {
+            if let clip = inlineClip(p), !blur || RevealedMedia.shared.contains(p.id), autoplayNow(app.settings.value) {
                 // A GIF moves here as in the feed, through Reddit's mp4 of it, instead of
-                // one still frame (#323).
+                // one still frame (#323), and a video plays as in the feed (#418), under
+                // Settings › Autoplay; a spoiler or NSFW one once revealed.
                 Color.clear
                     .aspectRatio(aspect, contentMode: .fit)
                     .overlay {
                         GeometryReader { g in
-                            InlineVideo(url: clip, height: g.size.height, poster: url, silent: true) { openMedia(p) }
+                            InlineVideo(url: clip, height: g.size.height, poster: url, page: p.url, silent: p.type == .gif) { openMedia(p) }
                         }
                     }
                     .clipShape(.rect(cornerRadius: radius))

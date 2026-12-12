@@ -89,7 +89,7 @@ private let settingsRenamed = ["AI summaries": "AI", "Account & keys": "Account"
 private let appearanceGroups = ["Layout", "Colour", "Text", "Comments", "Other"]
 /// What each Appearance group's Preview shows (#288); none for Other. The floating chips
 /// need a live feed, so their switch is with what a preview can't show.
-private let appearancePreviews: [PreviewKind?] = [.post, .post, .post, .comments, nil]
+private let appearancePreviews: [PreviewKind?] = [.layout, .post, .post, .comments, nil]
 
 private let settingsMoves: [String: (section: String, group: Int)] = [
     // Feed: what the Posts tab shows, and For You.
@@ -102,7 +102,7 @@ private let settingsMoves: [String: (section: String, group: Int)] = [
     "Hidden subreddits": ("Read & hidden", 2), "Hide NSFW posts": ("Read & hidden", 2),
     // Appearance, by how much each changes a post: layout, colour,
     // text, then what the preview doesn't show (`appearanceGroups` heads each group).
-    "Post display": ("Appearance", 0), "Corner roundness": ("Appearance", 0), "Post text in feeds": ("Appearance", 0),
+    "Post display": ("Appearance", 0), "Corner roundness": ("Appearance", 0), "Post text in feeds": ("Appearance", 0), "Gallery carousel": ("Appearance", 0),
     "Subreddit icons": ("Appearance", 0), "Poster's picture on posts": ("Appearance", 0),
     "r/ and u/ before names": ("Appearance", 0),
     "Theme": ("Appearance", 1), "Accent color": ("Appearance", 1),
@@ -204,6 +204,8 @@ struct SettingsCatalog {
         b.choice("Post text in feeds", "Default: the layout's 2 or 3 lines", value: s.postTextLines,
                  options: [PickOption(value: 0, label: "Default"), PickOption(value: 5, label: "5 lines"), PickOption(value: 10, label: "10 lines")],
                  set: ctrl.setPostTextLines)
+        // On posts and the post page alike, and in the Layout preview (#427). Was under Media, for feeds only.
+        b.toggle("Gallery carousel", "Galleries show a big image with the next ones beside it, on posts and the post page. Off: one image at a time", s.feedGalleryCarousel, set: ctrl.setFeedGalleryCarousel)
         // Icon, its first letter, or nothing (#343): Hidden drops the circle and the name moves left.
         let iconMode = s.subredditIconsHidden ? 2 : s.subredditIcons ? 0 : 1
         b.choice("Subreddit icons", iconMode == 2 ? "No icon on posts or the post page; the name moves left" : iconMode == 1 ? "The community's first letter instead of its icon" : "Each community's icon on posts",
@@ -541,6 +543,9 @@ struct SettingsCatalog {
         b.toggle("OP's comments button", "Jump between comments by the original poster in threads", s.threadJumpOp, set: ctrl.setThreadJumpOp)
         b.toggle("Your comments button", "Jump between your own comments in threads", s.threadJumpMine, set: ctrl.setThreadJumpMine)
         b.toggle("New comments button", "In a thread you've read before, the \"X new\" button that steps through the comments added since", s.threadJumpNew, set: ctrl.setThreadJumpNew)
+        b.toggle("OP and NEW badges", "Beside commenters' names: the post's author, and a dot on comments added since your last visit", s.commentBadges, set: ctrl.setCommentBadges)
+        b.toggle("User flairs in comments", "A commenter's flair in that community, beside their name", s.userFlairsComments, set: ctrl.setUserFlairsComments)
+        b.toggle("User flairs on posts", "The poster's flair beside their name, on post cards and the post page", s.userFlairsPosts, set: ctrl.setUserFlairsPosts)
         b.toggle("Tap a comment to collapse it", "Otherwise long-press. Comment text can't be selected while this is on", s.tapToCollapse, set: ctrl.setTapToCollapse)
         b.toggle("Collapse only the replies", "Collapsing a comment keeps its own text and hides its replies", s.collapseRepliesOnly, set: ctrl.setCollapseRepliesOnly)
         b.toggle(
@@ -614,7 +619,6 @@ struct SettingsCatalog {
         b.toggle("Open videos muted", "Full-screen videos start muted; tap the speaker for sound", s.viewerMuted, set: ctrl.setViewerMuted)
         b.toggle("Open videos without controls", "Full-screen videos open showing just the video; tap it for the controls", s.viewerControlsHidden, set: ctrl.setViewerControlsHidden)
         b.toggle("Loop videos", "Full-screen videos start over at the end. Off: they stop, with a replay button. GIFs always loop", s.loopVideos, set: ctrl.setLoopVideos)
-        b.toggle("Gallery carousel in feeds", "Galleries show a big image with the next ones beside it. Off: one image at a time", s.feedGalleryCarousel, set: ctrl.setFeedGalleryCarousel)
         b.toggle("Blur NSFW media", "Tap to reveal blurred images", s.blurNsfw, set: ctrl.setBlurNsfw)
         // Content filters' switch, here too: beside the blur is where people look for it (#94).
         b.toggle("Hide NSFW posts", "Remove them from feeds and search instead of blurring", app.contentFilters.value.hideNsfw, set: app.contentFilters.setHideNsfw)
@@ -718,6 +722,13 @@ struct SettingsCatalog {
             ],
             set: ctrl.setTranslateService
         )
+        // Its key is the AI summaries' one, on the AI page: a way there, as Azure and DeepL have
+        // their key here (r/IlayFR: "the 1st one is ticked but there is no set up option").
+        if s.translateService == "openai" {
+            b.tile("AI key", secure.aiKey ? "Set · change it in Settings › AI" : "Add your AI key in Settings › AI to translate with it") {
+                app.navigator.push(.settingsSection(title: "AI"))
+            }
+        }
         if s.translateService == "azure" {
             b.tile("Azure Translator key", secure.azureKey ? "Key set — tap to change or remove" : "Add your Translator resource's key") {
                 prompts.ask(TextPrompt(

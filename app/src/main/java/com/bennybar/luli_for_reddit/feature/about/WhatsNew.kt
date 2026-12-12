@@ -55,6 +55,170 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.172", "Dec 11, 2026",
+        listOf(
+            "A reply you just posted, and a comment search match, are highlighted with a light tint of your accent colour: in some palettes (Monochrome) the highlight was dark grey under dark text (#442)",
+        ),
+    ),
+    Release(
+        "2.0.171", "Dec 11, 2026",
+        listOf(
+            "Settings › Translation: with \"Your AI service\" picked, an AI key row shows whether your key is set and takes you to Settings › AI to add it (r/IlayFR)",
+        ),
+    ),
+    Release(
+        "2.0.170", "Dec 11, 2026",
+        listOf(
+            "Browse media has a seek bar for videos and GIFs, as the full-screen viewer has: tap or drag it to jump (r/IlayFR)",
+            "Translation: a second language with a region (English (UK), Portuguese (Brazil)) works with your phone's translator, isn't offered for text already in that language, and \"Nothing to translate\" now says when your phone can't translate a language rather than blaming your phone's language (r/IlayFR)",
+            "The theme row in the ⋯ menu shows the picked mode's icon: auto for System, a sun for Light, a moon for Dark (#445)",
+            "A collapsed comment's preview is in the comment's own font and size, no longer italic (#434)",
+        ),
+    ),
+    Release(
+        "2.0.169", "Dec 10, 2026",
+        listOf(
+            "The side bar shows your picture and karma at once, as last loaded, and your favorite communities too, then updates them (#444)",
+            "Pressing one vote arrow on the split vote pill no longer ripples the other one too (#443)",
+            "A collapsed comment's one-line preview is at the comment's own text size, and in the Cards style it no longer shows the comment's markdown (#434)",
+            "The search tag of a flair shows its images, not their :codes:, and \"Search in\" follows the r/ and u/ setting (#437)",
+        ),
+    ),
+    Release(
+        "2.0.168", "Dec 10, 2026",
+        listOf(
+            "On a community's or a user's page, tapping the name in the folded top bar takes you back to the top (#431)",
+        ),
+    ),
+    Release(
+        "2.0.167", "Dec 10, 2026",
+        listOf(
+            "Tapping a post's flair shows the community's posts with that flair: its search, with the flair as a tag in the field, newest first, with search's sorts and times (#437)",
+        ),
+    ),
+    Release(
+        "2.0.166", "Dec 10, 2026",
+        listOf(
+            "Opening the app after Android ended it overnight tries again when the network isn't up yet, rather than showing last night's posts as if they were new (#442)",
+            "Fixed a crash that could happen when coming back to the app after a while (#435)",
+            "Tapping a post's title opens the post, not its community: the community and user links take taps on their own text only (#440)",
+            "Sliding a finger along the bottom bar highlights each tab and opens the one you lift on, rather than loading every tab on the way (#432)",
+            "A collapsed comment keeps its header as it was: the name, flair and time stay put, and the Expand pill grows in at the end (#434)",
+            "Reply and Collapse keep their words wherever they fit, at any font size, rather than losing them from the 4th reply level (#434)",
+            "Videos in comments play by themselves, muted, as feed videos do (Settings › Autoplay media) (#441)",
+            "Closing an image from a gallery carousel shrinks it back into its place: the carousel follows along as you swipe in the viewer (#433)",
+            "Gallery dots stretch into a pill toward the next image as you swipe, in Browse media and post galleries; Browse media's counter has more room (#436)",
+        ),
+    ),
+    Release(
+        "2.0.165", "Dec 9, 2026",
+        listOf(
+            "Back from a post, community or profile opened from a link in another app returns to that app; the arrow at the top still goes to Ilay's Home (#430)",
+            "Opening Ilay for a link no longer loads your feed underneath it; it loads when you go to Home (#430)",
+        ),
+    ),
+    Release(
+        "2.0.164", "Dec 9, 2026",
+        listOf(
+            "The New comment button's icon is filled again, like the other floating buttons, with its tail still on the left (#426)",
+        ),
+    ),
+    Release(
+        "2.0.163", "Dec 9, 2026",
+        listOf(
+            "The New comment button shows while the comments load, and works then too (#424)",
+            "Join shows at once on the post page from your loaded subscriptions, rather than popping in with the comments (#424)",
+            "The New comment icon is outlined, with its tail on the left like the other bubbles (#426)",
+            "Meme and humour flairs get a single smiling face icon (#426)",
+        ),
+    ),
+    Release(
+        "2.0.162", "Dec 9, 2026",
+        listOf(
+            "The feed loads again by itself when the network comes back, if it couldn't reach Reddit when you opened the app (#428)",
+            "A load that hangs on opening the app is given up and tried again, rather than waiting up to half a minute (#428)",
+            "Coming back to the app after a while starts fresh network connections, so the first load doesn't wait on a dropped one (#428)",
+            "Images on the post page no longer flash when the comments finish loading (#424)",
+            "Outlined flair icons for the generic tag and news flairs too (#426)",
+        ),
+    ),
+    Release(
+        "2.0.161", "Dec 9, 2026",
+        listOf(
+            "Home loads faster: it shows as soon as Reddit's first posts are read rather than waiting for ten, and the rest follow",
+            "Home's following pages come about half a second sooner",
+            "Home no longer stalls before starting to load on some app starts",
+        ),
+    ),
+    Release(
+        "2.0.160", "Dec 8, 2026",
+        listOf(
+            "Gallery carousel applies on the post page too, and moved to Settings › Appearance › Layout, shown in its preview (#427)",
+            "Post page while comments load: search, menu, comment sort, Join and the community picture show at once, and nothing shifts when the comments arrive (#424)",
+            "The expandable header stays folded while a page's search is open (#423)",
+            "New icons: flairs (picture, comedy mask, play, discussion) and comment counts (#426)",
+            "Start screen in the icon's shades, with the orb swinging into place (#425)",
+            "Palette styles work with wallpaper colours on phones that don't share the wallpaper's colour; round ripples on the colour circles (#422)",
+            "Flair and OP pills slightly thicker (#415)",
+            "Feeds load faster: hidden-post catch-up fetches more at a time, community pages download about half as much, and For You / Blend wait less on slow sources",
+        ),
+    ),
+    Release(
+        "2.0.159", "Dec 8, 2026",
+        listOf(
+            "Comment ⋯ menu: all icons in the outlined style (#420)",
+            "Post page: the community name no longer jumps in size as it slides up into the bar or back down (#417)",
+        ),
+    ),
+    Release(
+        "2.0.158", "Dec 8, 2026",
+        listOf(
+            "\"N posts hidden\" at the end of a feed is now \"N posts hidden · Why?\": tap it to see what hid them (posts you hid, hidden communities, content filters, Hide NSFW…) with a button to show each again (#419)",
+            "Post page: videos play by themselves, as in the feed, under Settings › Autoplay (#418)",
+            "A spoiler or NSFW video or GIF starts playing once you reveal it, in the feed and on the post page (#418)",
+            "Comment ⋯ menu: an icon beside every entry, and Colour / Block follow the setting that hides \"u/\" (#420)",
+        ),
+    ),
+    Release(
+        "2.0.157", "Dec 8, 2026",
+        listOf(
+            "User flairs and the OP badge are fully rounded pills, and flairs are in the accent colour again: the grey was too faint (#415)",
+            "Image viewer: its top bar sits at the same height as every other screen's (#416)",
+            "Image viewer: no more Open in browser button (the post page still has one), and Share uses the usual share icon (#416)",
+            "Galleries: a Download all button at the bottom of the viewer saves every image in order (#416)",
+            "Post page: as the community goes up into the bar, the poster's picture stays on top of its icon, and the name keeps one bolder weight all the way (#417)",
+        ),
+    ),
+    Release(
+        "2.0.156", "Dec 8, 2026",
+        listOf(
+            "Image viewer: double-tap and hold, then slide down to zoom in or up to zoom out (one-finger zoom)",
+            "Slimmer OP badge and user flairs; flairs are now a neutral grey, so they aren't taken for post flairs or the OP badge (#415)",
+            "User flairs on post cards too, beside the poster's name; Settings › Posts & comments › User flairs in comments / on posts turn them off (#415)",
+            "A comment that's new since your last visit shows a small dot at the end of its header instead of a NEW label (#415)",
+        ),
+    ),
+    Release(
+        "2.0.155", "Dec 8, 2026",
+        listOf(
+            "Colour a user from a comment's or post's ⋯ too; their name now sits on the full colour, in a darker or lighter shade of it, on a rounded pill in post lines; the picker has a shade square, a hue bar and a hex code (#407)",
+            "Settings › Posts & comments › OP and NEW badges: hide the badges beside commenters' names; NEW is no longer cut to \"NE\" at the end of a line (#412)",
+            "Search on History and Settings: room under the open search field, so the list doesn't run up against it (#409)",
+        ),
+    ),
+    Release(
+        "2.0.154", "Dec 8, 2026",
+        listOf(
+            "After 2.0.152's menu bug: a one-time sheet lists what it may have done (posts hidden, communities hidden from the front page, filtered out or muted in For You) and undoes what you tick (#414, #410, #411)",
+        ),
+    ),
+    Release(
+        "2.0.153", "Dec 8, 2026",
+        listOf(
+            "Menus work again: in 2.0.152 opening a menu ran its actions by itself (a post's ⋯ hid the post, filtered out its community and opened the browser; Settings' choices picked the last option). If it happened to you, Settings › Read & hidden › Content filters lists the communities to remove (#414, #410, #411)",
+        ),
+    ),
+    Release(
         "2.0.152", "Dec 7, 2026",
         listOf(
             "Press shapes on more buttons: Follow and Join, the profile sort, Explore's Popular / All and feed chips, Collapse / Expand, the reply sheet's buttons, Post and Send (#404)",

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.DynamicFeed
 import com.bennybar.luli_for_reddit.ui.subredditName
 import com.bennybar.luli_for_reddit.model.Subreddit
+import com.bennybar.luli_for_reddit.state.userScopedKey
 import com.bennybar.luli_for_reddit.feature.feed.SectionHeader
 import com.bennybar.luli_for_reddit.feature.feed.LetterAvatar
 import com.bennybar.luli_for_reddit.feature.feed.Async
@@ -209,6 +210,7 @@ fun HomeScreen() {
         startupChecksDone = true
         maybeCheckUpdates(context)
         maybeShowWhatsNew()
+        com.bennybar.luli_for_reddit.feature.about.maybeRepairMenuBug()
         maybeSuggestNotifications()
         maybeAnnounceIlaySubreddit()
     }
@@ -612,8 +614,16 @@ private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, 
     val subs by viewModel { SubscriptionsViewModel() }.subs.collectAsStateWithLifecycle()
     val visited by app.recentSubreddits.state.collectAsStateWithLifecycle()
     val settings by app.settings.state.collectAsStateWithLifecycle()
-    val list = (subs as? Async.Data)?.value ?: emptyList()
-    val favorites = remember(list) { list.filter { it.userHasFavorited } }
+    // Your favorites as last loaded until the list comes (#444), so they don't pop in each time.
+    val favKey = username?.let { userScopedKey(app.prefs, it, "sidebar_favorites") }
+    val loadedFavs = remember(subs) { (subs as? Async.Data)?.value?.filter { it.userHasFavorited } }
+    LaunchedEffect(loadedFavs, favKey) {
+        if (loadedFavs != null && favKey != null) app.prefs.setStringList(favKey, loadedFavs.flatMap { listOf(it.name, it.iconUrl.orEmpty()) })
+    }
+    val favorites = loadedFavs ?: remember(favKey) {
+        favKey?.let { app.prefs.getStringList(it) }.orEmpty().chunked(2).filter { it.size == 2 }
+            .map { (name, icon) -> Subreddit(name, "r/$name", "", "", 0, icon.ifEmpty { null }, userHasFavorited = true) }
+    }
     val recent = remember(visited) { visited.map { it.asSubreddit() } }
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -881,6 +891,9 @@ private fun FloatingNav(
     LaunchedEffect(order) { for (i in spans.indices) if (i !in order) spans[i] = null }
     val current by rememberUpdatedState(selected)
     val select by rememberUpdatedState(onSelected)
+    // The tab under a finger sliding along the bar (#432): it's highlighted as the finger
+    // passes, and opened when the finger lifts. Opening each one passed loaded them all.
+    var dragTo by remember { mutableStateOf<Int?>(null) }
     // Your picture as the Profile tab's icon, signed in (#219).
     val session by app.session.state.collectAsStateWithLifecycle()
     val me by app.feed.me.collectAsStateWithLifecycle()
@@ -904,14 +917,19 @@ private fun FloatingNav(
                         // tab growing under it can't bounce the selection back.
                         fun pick(x: Float) {
                             val i = spans.indexOfFirst { it != null && x in it }
-                            if (i >= 0 && i != current) {
+                            if (i >= 0 && i != (dragTo ?: current)) {
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                select(i)
+                                dragTo = i
                             }
                         }
                         detectHorizontalDragGestures(
                             onDragStart = { pick(it.x) },
                             onHorizontalDrag = { change, _ -> pick(change.position.x) },
+                            onDragEnd = {
+                                dragTo?.takeIf { it != current }?.let(select)
+                                dragTo = null
+                            },
+                            onDragCancel = { dragTo = null },
                         )
                     }
                     .padding(horizontal = 8.dp),
@@ -924,7 +942,7 @@ private fun FloatingNav(
                     val item = navItems[i]
                     NavButton(
                         item = item,
-                        selected = selected == i,
+                        selected = (dragTo ?: selected) == i,
                         badge = when (i) {
                             (if (inboxInProfile) 3 else 2) -> unread
                             4 -> digestUnread

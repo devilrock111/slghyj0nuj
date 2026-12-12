@@ -68,6 +68,14 @@ class FeedController(val key: String) {
     private var started = false
     private var cacheConsulted = false
     private var showingCache = false // a cached page is on screen, fresh one in flight
+    // The load gave up on Reddit and shows the saved page: it tries again when Android reports
+    // a network (#428), rather than waiting for the keep time or a pull.
+    @Volatile private var onSavedCopy = false
+    private val networkBack = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            scope.launch(Dispatchers.Main) { if (onSavedCopy && !isBuilding && current != null) rebuild(showLoading = false, retry = true) }
+        }
+    }
     private var paintedCache: Listing<Post>? = null // that page, kept while the load tries again (#393)
     // The cached page on screen was scrolled: its fresh page waits behind "New posts"
     // rather than replacing the list under the finger.
@@ -101,7 +109,18 @@ class FeedController(val key: String) {
         init {
             androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
                 override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { since = System.currentTimeMillis() }
-                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { back = System.currentTimeMillis() }
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    back = System.currentTimeMillis()
+                    // Away a minute or more: the connections kept from before may have been cut
+                    // silently while the phone slept, and a request on one just waited, up to the
+                    // 30s read timeout, while a pull (a new request) came at once (#428). Idle ones
+                    // only; nothing new is asked of Reddit.
+                    // Off the main thread: closing a secure socket can write to the network, which
+                    // Android doesn't allow there (#435).
+                    if (since > 0 && back - since >= AWAY) app.scope.launch(Dispatchers.IO) {
+                        runCatching { com.bennybar.luli_for_reddit.core.net.Http.client.connectionPool.evictAll() }
+                    }
+                }
             })
         }
 
@@ -145,6 +164,7 @@ class FeedController(val key: String) {
 
     init {
         if (isFrontpage) AppAway.watch()
+        if (isFrontpage) runCatching { app.context.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(networkBack) }
         // Reddit Home deals its cards straight from the page; the full posts
         // (media, video, NSFW…) arrive moments later and replace them in place.
         if (isFrontpage) scope.launch {
@@ -191,7 +211,10 @@ class FeedController(val key: String) {
                 // end fetches more (see loadMore) instead of stopping there.
                 _ui.value = FeedUi.Data(FeedState(page.items, sort, time, page.after ?: RESTORED_PAGE))
             } else {
-                rebuild(showLoading = true)
+                // Tries again too (#442): this is the morning open after Android ended the app
+                // overnight, when the network may not be up yet. With one try, a failure showed
+                // last night's saved page as if it were a load, kept for the "Keep feed for" time.
+                rebuild(showLoading = true, retry = true)
             }
         }
     }
@@ -209,6 +232,7 @@ class FeedController(val key: String) {
     }
 
     fun dispose() {
+        if (isFrontpage) runCatching { app.context.getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(networkBack) }
         if (isFrontpage) app.forYou.redditHome.dispose()
         scope.cancel()
     }
@@ -254,24 +278,35 @@ class FeedController(val key: String) {
         _ui.value = FeedUi.Data(cur.copy(posts = before + cur.posts.filter { it.id !in had }))
     }
 
-    private suspend fun fetch(after: String? = null): Listing<Post> {
+    /** The last page kept under 40% of its posts once read ones were hidden (#408). */
+    private var thinPages = false
+
+    /**
+     * [big]: the list shows few of the posts it has (filters, hidden communities): the next
+     * pages come 100 at a time rather than 25, one request in place of four (#408).
+     */
+    private suspend fun fetch(after: String? = null, big: Boolean = false): Listing<Post> {
+        // Only past the first page: the first one's cached copy is filed under 25.
+        val limit = if (after != null && (big || thinPages)) 100 else 25
+        val raw = fetchRaw(after, limit)
+        var page = dropRead(raw)
+        thinPages = raw.items.isNotEmpty() && page.items.size * 10 < raw.items.size * 4
         // A page that was all read comes back empty, and an empty page never
         // asks for the next one: try a few more before giving up.
-        var page = dropRead(fetchRaw(after))
         var tries = 0
-        while (page.items.isEmpty() && page.after != null && tries++ < 3) page = dropRead(fetchRaw(page.after))
+        while (page.items.isEmpty() && page.after != null && tries++ < 3) page = dropRead(fetchRaw(page.after, 100))
         return page
     }
 
-    private suspend fun fetchRaw(after: String?): Listing<Post> {
+    private suspend fun fetchRaw(after: String?, limit: Int = 25): Listing<Post> {
         val loaded = current?.posts ?: emptyList()
         // Reddit Home (falls back to For You itself, with a notice) and For
         // You are ranked/loaded by the For You module.
         if (redditHome) return app.forYou.redditHome.page(after, loaded)
         if (forYou) return app.forYou.engine.page(after, loaded)
         val m = multi
-        if (m != null) return repo.getMultiPosts(m.first, m.second, sort = sort, time = time, after = after)
-        return repo.getPosts(subreddit = subreddit, sort = sort, time = time, after = after)
+        if (m != null) return repo.getMultiPosts(m.first, m.second, sort = sort, time = time, after = after, limit = limit)
+        return repo.getPosts(subreddit = subreddit, sort = sort, time = time, after = after, limit = limit)
     }
 
     private suspend fun cachedFirstPage(): Listing<Post>? {
@@ -334,6 +369,7 @@ class FeedController(val key: String) {
             if (cached == null) throw e
             if (redditHome) app.forYou.redditHome.cachedFirstPageTime()?.let { app.forYou.redditHome.status.value = HomeStatus.Saved(it) }
             showingCache = false
+            onSavedCopy = true
             // Count the attempt as a load: otherwise every return to the feed
             // (refreshIfExpired) retried at once, swapping in the loading deck
             // and losing the scroll position each time while offline.
@@ -344,6 +380,8 @@ class FeedController(val key: String) {
         // the network still waking up (a morning open, #393) that looked like a fresh
         // load and nothing tried again. The saved posts stay up while it does.
         if (listing.fromCache && !lastTry) throw java.io.IOException("Reddit couldn't be reached; showing the saved copy")
+        // The last try, still the saved copy: loaded again once the network is back (#428).
+        onSavedCopy = listing.fromCache
         showingCache = false
         lastLoaded = System.currentTimeMillis()
         // The cached page was being scrolled: the fresh one waits behind "New posts"
@@ -383,7 +421,15 @@ class FeedController(val key: String) {
             val waits = if (retry) RETRY_WAITS.iterator() else emptyList<Long>().iterator()
             while (true) {
                 try {
-                    _ui.value = FeedUi.Data(build(lastTry = !waits.hasNext()))
+                    val lastTry = !waits.hasNext()
+                    // A try with more to come gets a time limit (#428): a request that hangs rather
+                    // than fails held the next try back for up to 30s. The last one takes its time.
+                    val limit = if (lastTry || redditHome) null else if (deckMode) 15_000L else 8_000L
+                    val state = if (limit == null) build(lastTry) else {
+                        kotlinx.coroutines.withTimeoutOrNull(limit) { build(lastTry) }
+                            ?: throw java.io.IOException("Reddit took too long to answer")
+                    }
+                    _ui.value = FeedUi.Data(state)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -525,7 +571,8 @@ class FeedController(val key: String) {
         pendingAfter = null
     }
 
-    fun loadMore() {
+    /** [catchUp]: the list shows few of its posts, see [fetch]'s big. */
+    fun loadMore(catchUp: Boolean = false) {
         val cur = current ?: return
         if (!cur.hasMore || cur.loadingMore) return
         // Paging off a cached page would be overwritten by the fresh one.
@@ -537,7 +584,7 @@ class FeedController(val key: String) {
                 // A restored page (no cursor): fetch a first page and continue
                 // from it, skipping posts already shown.
                 val restored = cur.after == RESTORED_PAGE
-                val listing = fetch(after = if (restored) null else cur.after)
+                val listing = fetch(after = if (restored) null else cur.after, big = catchUp)
                 if (gen != generation) return@launch // the list was replaced meanwhile
                 // Append to the latest state, which may carry a staged "New posts" page.
                 val latest = current ?: cur

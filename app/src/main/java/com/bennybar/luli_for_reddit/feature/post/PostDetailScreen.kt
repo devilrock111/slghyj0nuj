@@ -3,6 +3,8 @@ package com.bennybar.luli_for_reddit.feature.post
 import androidx.compose.material3.ripple
 import com.bennybar.luli_for_reddit.ui.rememberPressShape
 import com.bennybar.luli_for_reddit.ui.nameThen
+import com.bennybar.luli_for_reddit.ui.namePillContent
+import com.bennybar.luli_for_reddit.ui.userPillText
 import com.bennybar.luli_for_reddit.ui.userColor
 import com.bennybar.luli_for_reddit.ui.userPill
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,6 +14,9 @@ import com.bennybar.luli_for_reddit.feature.feed.CalmCountGroup
 import com.bennybar.luli_for_reddit.feature.feed.calmSegmentShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
+import com.bennybar.luli_for_reddit.feature.media.RevealedMedia
+import com.bennybar.luli_for_reddit.feature.media.playsInline
+import com.bennybar.luli_for_reddit.feature.media.postVideoUrl
 import com.bennybar.luli_for_reddit.feature.media.CommentVideoStills
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.animation.AnimatedContent
@@ -20,6 +25,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.rounded.Add
 import com.bennybar.luli_for_reddit.feature.inbox.InboxSnippet
 import com.bennybar.luli_for_reddit.feature.inbox.icon
@@ -40,6 +46,22 @@ import kotlin.math.abs
 import kotlin.math.sign
 import com.bennybar.luli_for_reddit.ui.theme.ScaledText
 import com.bennybar.luli_for_reddit.ui.theme.TextKind
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.RemoveCircle
+import androidx.compose.material.icons.outlined.Report
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -113,9 +135,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.outlined.ModeComment
 import androidx.compose.material.icons.rounded.AddCircleOutline
-import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -216,9 +236,9 @@ import androidx.compose.material3.LocalTextStyle
 import kotlin.math.roundToInt
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -274,6 +294,7 @@ import com.bennybar.luli_for_reddit.feature.feed.CalmVoteGroup
 import com.bennybar.luli_for_reddit.feature.feed.LetterAvatar
 import com.bennybar.luli_for_reddit.feature.feed.avatarTones
 import com.bennybar.luli_for_reddit.model.Subreddit
+import com.bennybar.luli_for_reddit.model.SubredditIcons
 import com.bennybar.luli_for_reddit.settings.PostDisplay
 import com.bennybar.luli_for_reddit.settings.Settings
 import com.bennybar.luli_for_reddit.settings.SwipeAction
@@ -282,6 +303,7 @@ import com.bennybar.luli_for_reddit.ui.Overlays
 import com.bennybar.luli_for_reddit.ui.friendlyError
 import com.bennybar.luli_for_reddit.ui.theme.LocalVoteColors
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -436,7 +458,7 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
     }
 
     val actions = remember(vm, nav) { ThreadActions(vm, nav, scope) }
-    actions.post = thread?.post
+    actions.post = thread?.post ?: initialPost // New comment works while the comments load (#424)
     actions.flat = flat
     actions.translatedComments = ui.commentTranslations.keys
     // Snapshot state on actions, so the post header (inside the list, which skips
@@ -499,13 +521,15 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                     IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 },
                 // Comment search (#341): the 🔍 opens the bar's field, as on Settings and History.
-                search = barSearch.takeIf { thread != null },
+                // Both from the start, while the comments load (#424).
+                search = barSearch.takeIf { thread != null || initialPost != null },
                 actions = {
-                    if (thread != null) {
+                    val post = thread?.post ?: initialPost
+                    if (post != null) {
                         // Sort and your post's Edit are by the post itself (#402), so a long community
                         // name has room here; Sort is in ⋯ too, for when the post is scrolled away.
                         IconButton(onClick = {
-                            showPostActionsSheet(thread.post, onComment = actions::replyToPost, onSort = {
+                            showPostActionsSheet(post, onComment = actions::replyToPost, onSort = {
                                 pickOption(COMMENT_SORTS.map { PickOption(it.first, it.second) }, vm.currentSort)?.let(vm::changeSort)
                             })
                         }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -519,10 +543,12 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
             ThreadFabPosition.RIGHT -> FabPosition.End
         },
         floatingActionButton = {
-            if (thread != null) {
+            // From the start, while the comments load (#424); the jumps come with them.
+            val fabPost = thread?.post ?: initialPost
+            if (fabPost != null) {
                 // Settings › New comments button off (#401): no "X new" stepper.
                 val newCount = remember(flat, since, username, settings.threadJumpNew) { if (settings.threadJumpNew) flat.count(::isNew) else 0 }
-                val opAuthor = thread.post.author
+                val opAuthor = fabPost.author
                 val hasOp = remember(flat, opAuthor, settings.threadJumpOp) {
                     settings.threadJumpOp && opAuthor.isNotEmpty() && opAuthor != "[deleted]" && flat.any { !it.isMore && it.author == opAuthor }
                 }
@@ -533,7 +559,7 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                     newCount = newCount,
                     hasOp = hasOp,
                     hasMine = hasMine,
-                    hasComments = settings.threadJumpNext && thread.comments.isNotEmpty(), // the ↓ button (#121)
+                    hasComments = settings.threadJumpNext && thread?.comments?.isNotEmpty() == true, // the ↓ button (#121)
                     onPrevNew = { jumpNext(backwards = true, match = ::isNew) },
                     onNextNew = { jumpNext(match = ::isNew) },
                     onOp = { jumpNext { it.author == opAuthor } },
@@ -550,8 +576,8 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                     position = settings.threadFabPosition,
                     onComment = { actions.replyToPost() },
                     onTop = { scope.launch { listState.animateScrollToItem(0) } },
-                    onSummarize = if (!aiKey.isNullOrEmpty()) ({ showSummarySheet(thread.post, flat) }) else null,
-                    onAsk = if (!aiKey.isNullOrEmpty()) ({ showAskSheet(thread.post, flat) { id -> revealId = id } }) else null,
+                    onSummarize = if (thread != null && !aiKey.isNullOrEmpty()) ({ showSummarySheet(thread.post, flat) }) else null,
+                    onAsk = if (thread != null && !aiKey.isNullOrEmpty()) ({ showAskSheet(thread.post, flat) { id -> revealId = id } }) else null,
                     onNext = { jumpNext { it.depth == 0 } },
                     onPrev = {
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -565,20 +591,7 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).nestedScroll(fab)) {
             when {
-                thread != null -> Column(Modifier.fillMaxSize()) {
-                    RefreshBox(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
-                        CommentList(
-                            thread = thread,
-                            listState = listState,
-                            username = username,
-                            isNew = ::isNew,
-                            currentMatchId = currentMatchId,
-                            settings = settings,
-                            actions = actions,
-                        )
-                    }
-                }
-                ui.error != null && !ui.loading -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                thread == null && ui.error != null && !ui.loading -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             "Could not load this post.\n${friendlyError(ui.error)}",
@@ -588,12 +601,22 @@ fun PostDetailScreen(subreddit: String, postId: String, focusCommentId: String?)
                         Button(onClick = vm::refresh) { Text("Retry") }
                     }
                 }
-                // Paint the post we already have (from the feed) while comments load. The thread's
-                // list state: reading down the post meanwhile isn't thrown back to the top (#388).
-                else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    if (initialPost != null) item(key = "header") { PostHeader(initialPost, fresh = false) }
-                    item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Loading() }
+                // While the comments load, the post we already have (from the feed), in the same
+                // list as the loaded page: it stays put when they arrive, rather than being built
+                // again with its picture flashing (#424). The thread's list state: reading down the
+                // post meanwhile isn't thrown back to the top (#388).
+                else -> Column(Modifier.fillMaxSize()) {
+                    RefreshBox(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
+                        CommentList(
+                            thread = thread,
+                            loadingPost = initialPost,
+                            listState = listState,
+                            username = username,
+                            isNew = ::isNew,
+                            currentMatchId = currentMatchId,
+                            settings = settings,
+                            actions = actions,
+                        )
                     }
                 }
             }
@@ -904,6 +927,10 @@ private class ThreadActions(val vm: CommentsViewModel?, val nav: AppNavigator, v
         }
     }
 
+    fun colour(c: Comment) {
+        scope.launch { com.bennybar.luli_for_reddit.ui.pickUserColor(c.author) }
+    }
+
     fun block(c: Comment) {
         scope.launch { confirmBlockUser(c.author) }
     }
@@ -923,7 +950,8 @@ private class ThreadActions(val vm: CommentsViewModel?, val nav: AppNavigator, v
 
 @Composable
 private fun CommentList(
-    thread: PostThread,
+    thread: PostThread?, // null while it loads: [loadingPost] and a spinner
+    loadingPost: Post?,
     listState: LazyListState,
     username: String,
     isNew: (Comment) -> Boolean,
@@ -931,7 +959,7 @@ private fun CommentList(
     settings: Settings,
     actions: ThreadActions,
 ) {
-    val flat = thread.flat
+    val flat = thread?.flat ?: emptyList()
     // Animated images in the thread pause while it scrolls (see rememberPauseWhileScrolling).
     val scrolling = remember(listState) { { listState.isScrollInProgress } }
     val found by app.authorAvatars.icons.collectAsState()
@@ -957,21 +985,26 @@ private fun CommentList(
         LocalCommunityLift provides actions.lift,
     ) {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().then(actions.lift?.let { l -> Modifier.placedAs { l.listTop = it.pos.y } } ?: Modifier),
             state = listState,
             // Room for the floating buttons, so the last comment clears them.
             contentPadding = PaddingValues(top = 6.dp, bottom = 160.dp),
         ) {
-            item(key = "header", contentType = "header") {
+            val post = thread?.post ?: loadingPost
+            if (post != null) item(key = "header", contentType = "header") {
                 Column {
                     // Translate sits on the post, with its share / save.
-                    PostHeader(thread.post, fresh = true, translate = actions.translateButton, vm = actions.vm)
+                    PostHeader(post, fresh = thread != null, translate = actions.translateButton.takeIf { thread != null }, vm = actions.vm)
                     // Contest mode (#204): why the order looks random and the scores are missing.
                     // In the header's item, so the comments stay where scrolling expects them.
-                    if (thread.post.contestMode) ContestNotice()
+                    if (thread?.post?.contestMode == true) ContestNotice()
                 }
             }
-            if (flat.isEmpty()) {
+            if (thread == null) {
+                item(key = "loading", contentType = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Loading() }
+                }
+            } else if (flat.isEmpty()) {
                 item(key = "empty", contentType = "empty") {
                     Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Text("No comments yet") }
                 }
@@ -1262,7 +1295,7 @@ private fun ThreadToolbar(
         }
     }
     when (button) {
-        ThreadFab.NEW_COMMENT -> CollapsingFab(Icons.Rounded.AddComment, button.label, expanded, onClick = onComment)
+        ThreadFab.NEW_COMMENT -> CollapsingFab(NewCommentIcon, button.label, expanded, onClick = onComment)
         ThreadFab.SCROLL_TOP -> CollapsingFab(Icons.Rounded.VerticalAlignTop, button.label, expanded, onClick = onTop)
         ThreadFab.OFF -> {}
     }
@@ -1364,10 +1397,11 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
             Text(
                 nameThen(userName(p.author), " · ${timeAgo(p.createdUtc)}", userColor(p.author)),
                 Modifier.clickable { nav.openUser(p.author) },
+                inlineContent = namePillContent(userName(p.author), userColor(p.author), 12.sp) { nav.openUser(p.author) },
                 fontSize = 12.sp,
                 color = cs.onSurfaceVariant,
             )
-            p.authorFlair?.let {
+            p.authorFlair?.takeIf { settings.userFlairsPosts }?.let {
                 Spacer(Modifier.width(6.dp))
                 FlairChip(it)
             }
@@ -1382,7 +1416,7 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
         // Settings › Post flair off (#359): none on the post page either.
         p.linkFlair?.takeIf { settings.postFlairs }?.let {
             Spacer(Modifier.height(8.dp))
-            com.bennybar.luli_for_reddit.feature.feed.Flair(it)
+            com.bennybar.luli_for_reddit.feature.feed.Flair(it, from = p)
         }
         p.crosspostFrom?.let { from ->
             Spacer(Modifier.height(8.dp))
@@ -1423,7 +1457,7 @@ private fun PostHeader(post: Post, fresh: Boolean, translate: (@Composable (Dp) 
                     .padding(start = 12.dp, end = if (vm != null) 0.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.ModeComment, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                Icon(Icons.Outlined.Chat, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
                 Text(compactNumber(numComments), style = MaterialTheme.typography.labelLarge)
                 if (vm != null) {
@@ -1468,16 +1502,24 @@ private fun CalmPostHeader(
     val nav = LocalNavigator.current
     val signedIn = app.session.username.isNotEmpty()
     val settings by app.settings.state.collectAsState()
-    // Icon + membership come from the subreddit's about (fetched once the
-    // thread is in; the feed's copy shown while loading skips it).
-    val about by androidx.compose.runtime.produceState<Subreddit?>(null, p.subreddit, fresh) {
-        if (fresh) value = runCatching { app.repository.getSubredditAbout(p.subreddit) }.getOrNull()
+    // Membership (and the icon, when the feed hadn't one) come from the subreddit's about,
+    // asked at once, while the comments load too (#424): the loading page's header and the
+    // loaded one share the one request.
+    val about by androidx.compose.runtime.produceState<Subreddit?>(null, p.subreddit) {
+        value = CommunityAbout.get(p.subreddit).await()
     }
+    // The card's icon, already loaded, so it shows at once rather than reloading (#424).
+    val iconUrl = p.subredditIcon ?: SubredditIcons.icon(p.subreddit) ?: about?.iconUrl
     var joinedOverride by remember(p.subreddit) { mutableStateOf<Boolean?>(null) }
-    val joined = joinedOverride ?: about?.userIsSubscriber
+    // Until the about answers, the subscriptions already loaded say it: Join showed only
+    // with the comments, popping in beside the name (#424).
+    val known = remember(p.subreddit) {
+        app.repository.loadedSubscriptions?.let { subs -> subs.any { it.name.equals(p.subreddit, ignoreCase = true) } }
+    }
+    val joined = joinedOverride ?: about?.userIsSubscriber ?: known
     // The bar's copy of the community (#348) uses this icon too: no second request for it.
     val lift = LocalCommunityLift.current
-    LaunchedEffect(lift, about) { about?.let { lift?.iconUrl = it.iconUrl } }
+    LaunchedEffect(lift, iconUrl) { iconUrl?.let { lift?.iconUrl = it } }
 
     Column(Modifier.fillMaxWidth().then(glow).padding(start = 20.dp, top = 4.dp, end = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1490,41 +1532,48 @@ private fun CalmPostHeader(
                         size = 40.dp,
                         container = cs.secondaryContainer,
                         content = cs.onSecondaryContainer,
-                        imageUrl = about?.iconUrl?.takeIf { icons.subredditIcons },
+                        imageUrl = iconUrl?.takeIf { icons.subredditIcons },
                         // It goes up into the bar as the page scrolls (#348); the poster's
                         // picture on it stays with the post.
                         modifier = Modifier.liftedAway(lift, LiftPart.ICON).clickable { nav.openSubreddit(p.subreddit) },
                     )
                     // The poster's picture on the community's, as on the cards (#306).
                     if (icons.postAvatars) {
-                        PosterBadge(p, 18.dp, cs.surface, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
+                        PosterBadge(
+                            p, 18.dp, cs.surface,
+                            Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp)
+                                .then(if (lift != null) Modifier.placedAs { lift.headerBadge = it } else Modifier),
+                        )
                     }
                 }
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
+                // Bolder (#417), and the bar's copy takes the same weight, so it doesn't jump as it lands.
+                val nameWeight = FontWeight.SemiBold
                 Text(
                     subredditName(p.subredditPrefixed.ifEmpty { p.subreddit }),
                     Modifier.liftedAway(lift, LiftPart.NAME).clickable { nav.openSubreddit(p.subreddit) },
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = nameWeight,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 lift?.let { l ->
-                    val style = LocalTextStyle.current.withColor(LocalContentColor.current).copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    val style = LocalTextStyle.current.withColor(LocalContentColor.current).copy(fontSize = 15.sp, fontWeight = nameWeight)
                     SideEffect { l.headerStyle = style }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         nameThen(userName(p.author), " · ${timeAgo(p.createdUtc)}", userColor(p.author)),
                         Modifier.clickable { nav.openUser(p.author) },
+                        inlineContent = namePillContent(userName(p.author), userColor(p.author), 12.5.sp) { nav.openUser(p.author) },
                         fontSize = 12.5.sp,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    p.authorFlair?.let {
+                    p.authorFlair?.takeIf { settings.userFlairsPosts }?.let {
                         Spacer(Modifier.width(6.dp))
                         FlairChip(it)
                     }
@@ -1592,7 +1641,7 @@ private fun CalmPostHeader(
                 letterSpacing = (-0.01).em,
             )
         }
-        p.linkFlair?.takeIf { settings.postFlairs }?.let { CalmFlair(it, Modifier.padding(top = 8.dp)) }
+        p.linkFlair?.takeIf { settings.postFlairs }?.let { CalmFlair(it, Modifier.padding(top = 8.dp), from = p) }
         p.crosspostFrom?.let { from ->
             Spacer(Modifier.height(8.dp))
             // A tap opens the original post and its comments (#100).
@@ -1621,10 +1670,10 @@ private fun CalmPostHeader(
             if (vm != null) {
                 // The comments' sort joined to their count (#402): it was in the bar.
                 CommentSortMenu(vm) { open ->
-                    CalmCountGroup(Icons.Outlined.ModeComment, compactNumber(numComments), Icons.AutoMirrored.Rounded.Sort, "Sort comments", open, height = 40.dp, iconSize = 18.dp, hPad = 14.dp)
+                    CalmCountGroup(Icons.Outlined.Chat, compactNumber(numComments), Icons.AutoMirrored.Rounded.Sort, "Sort comments", open, height = 40.dp, iconSize = 18.dp, hPad = 14.dp)
                 }
             } else {
-                CalmPill(Icons.Outlined.ModeComment, compactNumber(numComments), onClick = null, height = 40.dp, iconSize = 18.dp, hPad = 14.dp)
+                CalmPill(Icons.Outlined.Chat, compactNumber(numComments), onClick = null, height = 40.dp, iconSize = 18.dp, hPad = 14.dp)
             }
             Spacer(Modifier.weight(1f))
             translate?.invoke(20.dp)
@@ -1704,7 +1753,8 @@ private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.un
         // swipes, and the first tap reveals them all.
         val cover = if (blur) label else null
         Box(Modifier.padding(bottom = 12.dp)) {
-            if (p.gallery.size > 1) GalleryM3Carousel(p.gallery, title = p.title, cover = cover, standIn = standIn, revealKey = p.id)
+            // Settings › Appearance › Gallery carousel, as on the cards (#427).
+            if (p.gallery.size > 1 && blurNsfw.feedGalleryCarousel) GalleryM3Carousel(p.gallery, title = p.title, cover = cover, standIn = standIn, revealKey = p.id)
             else GalleryCarousel(p.gallery, title = p.title, shape = shape, cover = cover, standIn = standIn, revealKey = p.id)
         }
         return
@@ -1744,12 +1794,20 @@ private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.un
     val w = p.previewWidth
     val h = p.previewHeight
     val aspect = if (w != null && h != null && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2f) else 16f / 9f
-    // A GIF moves here as in the feed, through Reddit's mp4 of it, instead of one still frame (#323).
-    val gifClip = p.gifMp4Url
-    if (p.type == PostType.GIF && gifClip != null && !blur && autoplayNow(blurNsfw)) {
+    // A GIF moves here as in the feed, through Reddit's mp4 of it, instead of one still frame
+    // (#323), and a video plays as in the feed (#418), under Settings › Autoplay; a spoiler
+    // or NSFW one once revealed.
+    val clip = when (p.type) {
+        PostType.GIF -> p.gifMp4Url
+        PostType.VIDEO -> if (playsInline(p)) postVideoUrl(p).takeIf { it.isNotEmpty() && !it.lowercase().endsWith(".gif") } else null
+        else -> null
+    }
+    if (clip != null && (!blur || p.id in RevealedMedia.ids) && autoplayNow(blurNsfw)) {
         // The full-screen player grows out of it and back (#326).
         BoxWithConstraints(Modifier.padding(bottom = 12.dp).fillMaxWidth().mediaSource(p.id, shape).clip(shape)) {
-            InlineVideo(gifClip, height = maxWidth / aspect, onTap = { openMedia(p, nav) }, poster = url, silent = true)
+            androidx.compose.runtime.key(p.id) {
+                InlineVideo(clip, height = maxWidth / aspect, onTap = { openMedia(p, nav) }, poster = url, page = p.url, silent = p.type == PostType.GIF)
+            }
         }
         return
     }
@@ -1896,7 +1954,9 @@ private fun CommentTile(
                 .padding(start = 10.dp + indent, end = 10.dp, bottom = 8.dp)
                 .shadow(1.dp, shape, ambientColor = Color.Black.copy(alpha = 0.05f), spotColor = Color.Black.copy(alpha = 0.08f))
                 .clip(shape)
-                .background(if (highlighted) cs.primaryContainer else cs.surfaceContainerLow)
+                // A tint of the accent over the card, as on iOS: primaryContainer is dark in some light
+                // palettes (Monochrome), and the text keeps the card's colours (#442).
+                .background(if (highlighted) cs.primary.copy(alpha = 0.18f).compositeOver(cs.surfaceContainerLow) else cs.surfaceContainerLow)
                 .then(if (highlighted) Modifier.border(1.5.dp, cs.primary, shape) else Modifier)
                 .voteGlow(voteEdge.takeIf { settings.voteGlow }, rtl)
                 // Colored depth edge (only on replies), full height — drawn,
@@ -1923,57 +1983,63 @@ private fun CommentTile(
                     .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Tapping the avatar/name opens the commenter's profile.
-                // The name is measured first and never gives way: the flair (weighted,
-                // so it gets what's left) is what truncates (#96).
-                Row(
-                    Modifier.clickable(enabled = comment.author != "[deleted]") { nav.openUser(comment.author) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!LocalHideAuthorDots.current) {
-                        AuthorDot(comment.author, 20)
-                        Spacer(Modifier.width(8.dp))
+                // Everything but the end items, so a collapsed one's pill doesn't take the name's
+                // or the flair's room (#434): a weighted spacer shared it with them.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    // Tapping the avatar/name opens the commenter's profile.
+                    // The name is measured first and never gives way: the flair (weighted,
+                    // so it gets what's left) is what truncates (#96). Without a flair the name
+                    // does, so a NEW badge at the end isn't cut to "NE" (#412).
+                    Row(
+                        Modifier
+                            .then(if (comment.authorFlair == null || !settings.userFlairsComments) Modifier.weight(1f, fill = false) else Modifier)
+                            .clickable(enabled = comment.author != "[deleted]") { nav.openUser(comment.author) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!LocalHideAuthorDots.current) {
+                            AuthorDot(comment.author, 20)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            userName(comment.author),
+                            Modifier.userPill(userColor(comment.author)),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = userColor(comment.author)?.let(::userPillText) ?: nameColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        userName(comment.author),
-                        Modifier.userPill(userColor(comment.author)),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = nameColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (settings.commentBadges && comment.author == opAuthor && comment.author != "[deleted]") {
+                        Spacer(Modifier.width(6.dp))
+                        Badge("OP", cs.primaryContainer, cs.onPrimaryContainer, 10.sp)
+                    }
+                    if (comment.stickied) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = cs.primary)
+                    }
+                    comment.authorFlair?.takeIf { settings.userFlairsComments }?.let {
+                        Spacer(Modifier.width(6.dp))
+                        FlairChip(it, Modifier.weight(1f, fill = false))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("· ${timeAgo(comment.createdUtc)}", fontSize = 12.5.sp, color = cs.onSurfaceVariant, maxLines = 1)
+                    // The row with the score is hidden: the score sits here (#239), fading in and
+                    // out as the buttons hide and show (#244).
+                    if (buttonsOnTap) AnimatedVisibility(!showButtons, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+                        Text(
+                            "  · " + (if (comment.scoreHidden) "–" else compactNumber(comment.score)) + " points",
+                            fontSize = 12.5.sp,
+                            color = when (comment.likes) { true -> votes.up; false -> votes.down; null -> cs.onSurfaceVariant },
+                            maxLines = 1,
+                        )
+                    }
                 }
-                if (comment.author == opAuthor && comment.author != "[deleted]") {
-                    Spacer(Modifier.width(6.dp))
-                    Badge("OP", cs.primaryContainer, cs.onPrimaryContainer, 10.sp)
-                }
-                if (comment.stickied) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = cs.primary)
-                }
-                comment.authorFlair?.let {
-                    Spacer(Modifier.width(6.dp))
-                    FlairChip(it, Modifier.weight(1f, fill = false))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text("· ${timeAgo(comment.createdUtc)}", fontSize = 12.5.sp, color = cs.onSurfaceVariant, maxLines = 1)
-                // The row with the score is hidden: the score sits here (#239), fading in and
-                // out as the buttons hide and show (#244).
-                if (buttonsOnTap) AnimatedVisibility(!showButtons, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-                    Text(
-                        "  · " + (if (comment.scoreHidden) "–" else compactNumber(comment.score)) + " points",
-                        fontSize = 12.5.sp,
-                        color = when (comment.likes) { true -> votes.up; false -> votes.down; null -> cs.onSurfaceVariant },
-                        maxLines = 1,
-                    )
-                }
-                if (isNew) {
-                    Spacer(Modifier.width(6.dp))
-                    Badge("NEW", cs.tertiaryContainer, cs.onTertiaryContainer, 10.5.sp)
-                }
+                // New since your last visit: a dot at the row's end (#415), before a collapsed one's ↕.
+                val newDot = isNew && settings.commentBadges
+                if (newDot) NewDot()
                 if (collapsed) {
-                    Spacer(Modifier.weight(1f))
+                    if (newDot) Spacer(Modifier.width(6.dp))
                     Icon(Icons.Rounded.UnfoldMore, "Expand", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                 }
             }
@@ -1998,15 +2064,19 @@ private fun CommentTile(
                     AnimatedVisibility(!showButtons, enter = commentButtonsIn, exit = commentButtonsOut) { Spacer(Modifier.height(8.dp)) }
                 }
             } else {
-                Text(
-                    comment.body.replace('\n', ' '),
-                    Modifier.padding(start = 40.dp, end = 12.dp, bottom = 8.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 13.sp,
-                    color = cs.onSurfaceVariant,
-                    fontStyle = FontStyle.Italic,
-                )
+                // Its words without the markdown, as Calm's (#434): "***Right.**" showed as typed.
+                val snippet = remember(comment.body) { InboxSnippet.of(comment.body) }
+                // In the comment's own text style and size (Settings › text size), only greyed (#434).
+                ScaledText(TextKind.COMMENT) {
+                    Text(
+                        snippet.media?.label ?: snippet.text,
+                        Modifier.padding(start = 40.dp, end = 12.dp, bottom = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                        color = cs.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -2016,11 +2086,34 @@ private fun CommentTile(
 private fun Badge(text: String, bg: Color, fg: Color, size: androidx.compose.ui.unit.TextUnit) {
     Text(
         text,
-        Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp),
+        Modifier.clip(CircleShape).background(bg).padding(horizontal = 6.dp, vertical = 3.dp),
         fontSize = size,
         fontWeight = FontWeight.ExtraBold,
         color = fg,
         maxLines = 1,
+        style = SlimChipText,
+    )
+}
+
+/**
+ * A chip's own line height, hugging its text (#415): the inherited one (24sp, for body
+ * text) made OP and flair chips about twice the height of their words.
+ */
+internal val SlimChipText = androidx.compose.ui.text.TextStyle(
+    lineHeight = 14.sp,
+    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+        androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+        androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+    ),
+)
+
+/** A comment added since your last visit (#415): a small dot at the header's end, in place of a "NEW" label. */
+@Composable
+private fun NewDot() {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier.padding(start = 6.dp).size(8.dp).clip(CircleShape).background(cs.tertiary)
+            .semantics { contentDescription = "New" },
     )
 }
 
@@ -2058,9 +2151,12 @@ internal fun Modifier.voteGlow(color: Color?, rtl: Boolean, fadeTop: Boolean = f
     }
 }
 
-/** A user's flair in this community, next to their name (#31): its text, with its emoji drawn inline. */
+/**
+ * A user's flair in this community, next to their name (#31): its text, with its emoji drawn
+ * inline. A slim pill, as coloured names (#415); grey was too faint, so it's in the accent again.
+ */
 @Composable
-private fun FlairChip(flair: UserFlair, modifier: Modifier = Modifier) {
+internal fun FlairChip(flair: UserFlair, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val (text, emoji) = com.bennybar.luli_for_reddit.feature.feed.rememberFlairText(flair)
     // Beside a long name there may be next to no room left: then no chip, rather than an
@@ -2075,11 +2171,12 @@ private fun FlairChip(flair: UserFlair, modifier: Modifier = Modifier) {
         Text(
             text,
             // Lightly tinted, as post flairs are (#131).
-            Modifier.widthIn(max = 200.dp).clip(RoundedCornerShape(6.dp))
+            Modifier.widthIn(max = 200.dp).clip(CircleShape)
                 .then(if (cut) Modifier.clickable { full = true } else Modifier)
-                .background(cs.secondaryContainer).padding(horizontal = 6.dp, vertical = 1.dp),
+                .background(cs.secondaryContainer).padding(horizontal = 7.dp, vertical = 3.dp),
             fontSize = 11.sp,
             color = cs.onSecondaryContainer,
+            style = SlimChipText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             inlineContent = emoji,
@@ -2110,8 +2207,12 @@ private fun CommentActionsRow(c: Comment, isOwn: Boolean, actions: ThreadActions
     }
 
     // Deep in a thread the row is narrow: "Reply" loses its word so ⋯ stays on screen (#215).
+    // Only when it doesn't fit, measured (#434): a fixed width dropped it from the 4th level
+    // with room to spare, and kept it at large font sizes when there wasn't.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val compact = maxWidth < 300.dp
+    val score = if (c.scoreHidden) "–" else compactNumber(c.score)
+    // Padding, ↑ ↓, Reply's icon and padding, Collapse, Save, ⋯.
+    val compact = !wordsFit(maxWidth, 8.dp + 36.dp * 2 + 38.dp + 36.dp * 3, score to 12.sp, "Reply" to 12.5.sp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         small(Icons.Rounded.ArrowUpward, "Upvote", if (up) votes.up else cs.onSurfaceVariant, up) { actions.vote(c, 1) }
         Text(
@@ -2197,20 +2298,22 @@ private fun ColumnScope.CommentMenuItems(
     val groups = buildList<@Composable ColumnScope.() -> Unit> {
         if (isOwn) {
             add {
-                DropdownMenuItem(text = { Text("Edit") }, onClick = { pick { actions.edit(c) } })
-                DropdownMenuItem(text = { Text("Delete") }, onClick = { pick { actions.delete(c) } })
+                DropdownMenuItem(text = { Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { pick { actions.edit(c) } })
+                DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { pick { actions.delete(c) } })
             }
         }
         add {
-            if (withSave) DropdownMenuItem(text = { Text(if (c.saved) "Unsave" else "Save") }, onClick = { pick { actions.toggleSave(c) } })
+            if (withSave) DropdownMenuItem(text = { Text(if (c.saved) "Unsave" else "Save") }, leadingIcon = { Icon(if (c.saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, null) }, onClick = { pick { actions.toggleSave(c) } })
             DropdownMenuItem(
                 text = { Text(if (c.fullname in actions.translatedComments) "Show original" else "Translate") },
+                leadingIcon = { Icon(Icons.Outlined.Translate, null) },
                 onClick = { pick { actions.translate(c) } },
             )
-            DropdownMenuItem(text = { Text("Copy text") }, onClick = { pick { copyToClipboard(c.body) } })
+            DropdownMenuItem(text = { Text("Copy text") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { pick { copyToClipboard(c.body) } })
             // Part of it (#198), as iOS's: long press stays collapse.
             DropdownMenuItem(
                 text = { Text("Select text") },
+                leadingIcon = { Icon(Icons.Outlined.SelectAll, null) },
                 onClick = {
                     pick {
                         // Quote (#337): reply to this comment with the selection quoted.
@@ -2222,28 +2325,31 @@ private fun ColumnScope.CommentMenuItems(
                     }
                 },
             )
-            if (c.permalink.isNotEmpty()) DropdownMenuItem(text = { Text("Share") }, onClick = { pick { actions.share(c) } })
-            DropdownMenuItem(text = { Text("Share as image") }, onClick = { pick { actions.shareImage(c) } })
+            if (c.permalink.isNotEmpty()) DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { pick { actions.share(c) } })
+            DropdownMenuItem(text = { Text("Share as image") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = { pick { actions.shareImage(c) } })
         }
         if (!isOwn && c.author != "[deleted]") {
             add {
-                DropdownMenuItem(text = { Text("Report") }, onClick = { pick { actions.report(c) } }) // #221, as iOS
-                DropdownMenuItem(text = { Text("Block u/${c.author}") }, onClick = { pick { actions.block(c) } })
+                DropdownMenuItem(text = { Text("Report") }, leadingIcon = { Icon(Icons.Outlined.Flag, null) }, onClick = { pick { actions.report(c) } }) // #221, as iOS
+                DropdownMenuItem(text = { Text("Colour ${userName(c.author)}") }, leadingIcon = { Icon(Icons.Outlined.Palette, null) }, onClick = { pick { actions.colour(c) } }) // #407
+                DropdownMenuItem(text = { Text("Block ${userName(c.author)}") }, leadingIcon = { Icon(Icons.Outlined.Block, null) }, onClick = { pick { actions.block(c) } })
             }
         }
         // Moderators of this community (the post says so) can act on comments too.
         if (actions.post?.canModPost == true) {
             add {
-                DropdownMenuItem(text = { Text("Approve") }, onClick = { pick { actions.mod(c, "Approved") { it.modApprove(c.fullname) } } })
-                DropdownMenuItem(text = { Text("Remove") }, onClick = { pick { actions.mod(c, "Removed") { it.modRemove(c.fullname) } } })
+                DropdownMenuItem(text = { Text("Approve") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) }, onClick = { pick { actions.mod(c, "Approved") { it.modApprove(c.fullname) } } })
+                DropdownMenuItem(text = { Text("Remove") }, leadingIcon = { Icon(Icons.Outlined.RemoveCircle, null) }, onClick = { pick { actions.mod(c, "Removed") { it.modRemove(c.fullname) } } })
                 DropdownMenuItem(
                     text = { Text("Remove as spam") },
+                    leadingIcon = { Icon(Icons.Outlined.Report, null) },
                     onClick = { pick { actions.mod(c, "Removed as spam") { it.modRemove(c.fullname, spam = true) } } },
                 )
                 if (isOwn) {
                     val distinguished = c.distinguished == "moderator"
                     DropdownMenuItem(
                         text = { Text(if (distinguished) "Undistinguish" else "Distinguish as mod") },
+                        leadingIcon = { Icon(Icons.Outlined.Shield, null) },
                         onClick = {
                             pick {
                                 actions.mod(c, if (distinguished) "Undistinguished" else "Distinguished") {
@@ -2336,7 +2442,7 @@ private fun CalmThreadRow(
             // The highlight (search match, a reply just posted) fills the whole slice, the
             // container's top / bottom inset included, so it reaches the rounded edges (#353):
             // drawn after that padding it stopped 6dp short of a thread's first / last card edge.
-            .background(if (highlighted) cs.primaryContainer else com.bennybar.luli_for_reddit.feature.feed.calmCardColor())
+            .background(com.bennybar.luli_for_reddit.feature.feed.calmCardColor().let { if (highlighted) cs.primary.copy(alpha = 0.18f).compositeOver(it) else it })
             .padding(top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp),
     ) { content() }
 }
@@ -2470,60 +2576,71 @@ private fun CalmCommentRow(
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             if (revealOnLongPress && !collapsed) reveal() else toggle()
                         },
-                    ),
+                    )
+                    // The Expand pill's height either way, so collapsing doesn't shift the row (#434).
+                    .heightIn(min = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // The name is measured first and never gives way: the flair (weighted,
-                // so it gets what's left) is what truncates (#96).
-                Row(
-                    Modifier.clickable(enabled = comment.author != "[deleted]") { nav.openUser(comment.author) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!LocalHideAuthorDots.current) {
-                        AuthorDot(comment.author, 24)
-                        Spacer(Modifier.width(8.dp))
+                // Everything but the end items, so a collapsed one's pill doesn't take the name's
+                // or the flair's room (#434): a weighted spacer shared it with them.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    // The name is measured first and never gives way: the flair (weighted,
+                    // so it gets what's left) is what truncates (#96). Without a flair the name
+                    // does, so a NEW badge at the end isn't cut to "NE" (#412).
+                    Row(
+                        Modifier
+                            .then(if (comment.authorFlair == null || !settings.userFlairsComments) Modifier.weight(1f, fill = false) else Modifier)
+                            .clickable(enabled = comment.author != "[deleted]") { nav.openUser(comment.author) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!LocalHideAuthorDots.current) {
+                            AuthorDot(comment.author, 24)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            comment.author,
+                            Modifier.userPill(userColor(comment.author)),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = userColor(comment.author)?.let(::userPillText) ?: nameColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        comment.author,
-                        Modifier.userPill(userColor(comment.author)),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = nameColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (isOp) {
+                    if (isOp && settings.commentBadges) {
+                        Spacer(Modifier.width(6.dp))
+                        Badge("OP", cs.primaryContainer, cs.onPrimaryContainer, 10.sp)
+                    }
+                    if (comment.stickied) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = cs.primary)
+                    }
+                    comment.authorFlair?.takeIf { settings.userFlairsComments }?.let {
+                        Spacer(Modifier.width(6.dp))
+                        FlairChip(it, Modifier.weight(1f, fill = false))
+                    }
                     Spacer(Modifier.width(6.dp))
-                    Badge("OP", cs.primaryContainer, cs.onPrimaryContainer, 10.sp)
+                    Text("· ${timeAgo(comment.createdUtc)}", fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
+                    // The row with the score is hidden: the score sits here (#239), fading in and
+                    // out as the buttons hide and show (#244).
+                    if (buttonsOnTap) AnimatedVisibility(!showButtons, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+                        Text(
+                            "  · " + (if (comment.scoreHidden) "–" else compactNumber(comment.score)) + " points",
+                            fontSize = 13.sp,
+                            color = when (comment.likes) { true -> votes.up; false -> votes.down; null -> cs.onSurfaceVariant },
+                            maxLines = 1,
+                        )
+                    }
                 }
-                if (comment.stickied) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = cs.primary)
-                }
-                comment.authorFlair?.let {
-                    Spacer(Modifier.width(6.dp))
-                    FlairChip(it, Modifier.weight(1f, fill = false))
-                }
-                Spacer(Modifier.width(6.dp))
-                Text("· ${timeAgo(comment.createdUtc)}", fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
-                // The row with the score is hidden: the score sits here (#239), fading in and
-                // out as the buttons hide and show (#244).
-                if (buttonsOnTap) AnimatedVisibility(!showButtons, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-                    Text(
-                        "  · " + (if (comment.scoreHidden) "–" else compactNumber(comment.score)) + " points",
-                        fontSize = 13.sp,
-                        color = when (comment.likes) { true -> votes.up; false -> votes.down; null -> cs.onSurfaceVariant },
-                        maxLines = 1,
-                    )
-                }
-                if (isNew) {
-                    Spacer(Modifier.width(6.dp))
-                    Badge("NEW", cs.tertiaryContainer, cs.onTertiaryContainer, 10.5.sp)
-                }
-                if (collapsed) {
-                    Spacer(Modifier.weight(1f))
-                    CollapsePill(Icons.Rounded.UnfoldMore, "Expand", toggle)
+                // New since your last visit: a dot at the row's end (#415), before a collapsed one's pill.
+                val newDot = isNew && settings.commentBadges
+                if (newDot) NewDot()
+                // It grows in where the row ends, rather than jumping there (#434).
+                AnimatedVisibility(collapsed, enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (newDot) Spacer(Modifier.width(6.dp))
+                        CollapsePill(Icons.Rounded.UnfoldMore, "Expand", toggle)
+                    }
                 }
             }
             if (collapsed) {
@@ -2534,18 +2651,20 @@ private fun CalmCommentRow(
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(media.icon, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                         Spacer(Modifier.width(6.dp))
-                        Text(media.label, fontSize = 13.sp, color = cs.onSurfaceVariant, fontStyle = FontStyle.Italic)
+                        ScaledText(TextKind.COMMENT) { Text(media.label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), color = cs.onSurfaceVariant) }
                     }
                 } else {
-                    Text(
-                        snippet.text,
-                        Modifier.padding(top = 4.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = 13.sp,
-                        color = cs.onSurfaceVariant,
-                        fontStyle = FontStyle.Italic,
-                    )
+                    // In the comment's own text style and size (Settings › text size), only greyed (#434).
+                    ScaledText(TextKind.COMMENT) {
+                        Text(
+                            snippet.text,
+                            Modifier.padding(top = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
                 }
                 return@Column
             }
@@ -2578,8 +2697,12 @@ private fun CalmCommentButtons(comment: Comment, isOwn: Boolean, actions: Thread
     val up = comment.likes == true
     val down = comment.likes == false
     var menu by remember { mutableStateOf(false) }
+            // The words go only when they don't fit, measured (#434), not from a fixed width.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val compact = maxWidth < 300.dp
+            val score = if (comment.scoreHidden) "–" else compactNumber(comment.score)
+            // ↑ ↓, the gap, Reply's icon and padding, Collapse's icon and padding, the saved mark, ⋯.
+            val icons = 32.dp * 2 + 6.dp + 36.dp + 42.dp + (if (comment.saved) 16.dp else 0.dp) + 32.dp
+            val compact = !wordsFit(maxWidth, icons, score to 12.5.sp, "Reply" to 12.5.sp, "Collapse" to 12.sp)
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 val muted = cs.onSurfaceVariant
                 // A vote colours its arrow and the score, with no circle behind it (#141).
@@ -2726,10 +2849,20 @@ internal class CommunityLift(private val listState: LazyListState, private val d
     var barName by mutableStateOf<Placed?>(null)
     var barIcon by mutableStateOf<Placed?>(null)
     var origin by mutableStateOf(Offset.Zero)
+    /** The poster's picture on the header's icon, and the list's top (the bar's bottom), for the traveller (#417). */
+    var headerBadge by mutableStateOf<Placed?>(null)
+    var listTop by mutableStateOf(0f)
 
     fun progress(): Float =
         if (listState.firstVisibleItemIndex > 0) 1f
         else (listState.firstVisibleItemScrollOffset / distancePx).coerceIn(0f, 1f)
+
+    /** The header's letter size against the bar's (#417), when both are known in sp. */
+    fun fontRatio(): Float? {
+        val h = headerStyle.fontSize
+        val b = barStyle.fontSize
+        return if (h.isSp && b.isSp && b.value > 0f) h.value / b.value else null
+    }
 
     fun from(part: LiftPart) = if (part == LiftPart.NAME) headerName else headerIcon
     fun to(part: LiftPart) = if (part == LiftPart.NAME) barName else barIcon
@@ -2794,6 +2927,8 @@ private fun CommunityInBar(post: Post, lift: CommunityLift, calm: Boolean) {
         Text(
             subredditName(post.subredditPrefixed.ifEmpty { post.subreddit }),
             Modifier.placedAs { lift.barName = it }.landed(LiftPart.NAME),
+            // The header's weight, as the traveller has (#417): the bar's own flashed in as it landed.
+            fontWeight = lift.headerStyle.fontWeight,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -2823,7 +2958,7 @@ private fun CommunityTraveller(post: Post, lift: CommunityLift, calm: Boolean) {
                 else -> {
                     // Room to spare: the two styles' letters aren't exactly in proportion, and
                     // a name that fits in both places mustn't get an ellipsis on the way.
-                    val k = a.size.height.toFloat() / b.size.height
+                    val k = lift.fontRatio() ?: (a.size.height.toFloat() / b.size.height)
                     (maxOf(a.size.width / k, b.size.width.toFloat()) * 1.25f).roundToInt().coerceAtLeast(1)
                 }
             }
@@ -2856,6 +2991,32 @@ private fun CommunityTraveller(post: Post, lift: CommunityLift, calm: Boolean) {
                 imageUrl = lift.iconUrl?.takeIf { settings.subredditIcons },
                 modifier = Modifier.travel(LiftPart.ICON),
             )
+            // The poster's picture stays over the icon as it goes up (#417): a copy of the
+            // header's, where it is, cut off under the bar as the real one is.
+            if (settings.postAvatars) {
+                PosterBadge(
+                    post, 18.dp, cs.surface,
+                    Modifier.graphicsLayer {
+                        val p = lift.progress()
+                        val b = lift.headerBadge
+                        if (b == null || p <= 0f || p >= 1f || !lift.travels(LiftPart.ICON)) {
+                            alpha = 0f
+                            return@graphicsLayer
+                        }
+                        alpha = 1f
+                        translationX = b.pos.x - lift.origin.x
+                        translationY = b.pos.y - lift.origin.y
+                        val cut = lift.listTop - b.pos.y
+                        if (cut > 0f) {
+                            clip = true
+                            shape = object : androidx.compose.ui.graphics.Shape {
+                                override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: androidx.compose.ui.unit.Density) =
+                                    androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, cut, size.width, size.height))
+                            }
+                        }
+                    },
+                )
+            }
         }
         val name = subredditName(post.subredditPrefixed.ifEmpty { post.subreddit })
         // One text, in the bar's style, started at the header's height: two copies fading
@@ -2867,14 +3028,22 @@ private fun CommunityTraveller(post: Post, lift: CommunityLift, calm: Boolean) {
         Text(
             name,
             Modifier.travel(LiftPart.NAME).graphicsLayer {
-                // The bar's text is taller than the header's: start it at the header's height.
+                // The bar's text is bigger than the header's: start it at the header's letter
+                // size, centred in the header's line, and grow it to the bar's (#417). Scaling
+                // by the lines' heights instead started it too big (the header's 15sp sits in
+                // a 24sp line, the bar's 22sp in a 28sp one), so it shrank as it landed.
                 val a = lift.headerName
                 val b = lift.barName
-                if (a != null && b != null && b.size.height > 0) {
+                if (a != null && b != null && b.size.height > 0 && a.size.height > 0) {
                     transformOrigin = TransformOrigin(0f, 0f)
-                    val k = a.size.height.toFloat() / b.size.height
+                    val p = lift.progress()
+                    val from = lift.fontRatio() ?: (a.size.height.toFloat() / b.size.height)
+                    val glyph = from + (1f - from) * p // the letters' size, against the bar's
+                    val outer = 1f + (b.size.height.toFloat() / a.size.height - 1f) * p // travel()'s
+                    val k = glyph / outer
                     scaleX = k
                     scaleY = k
+                    translationY = (a.size.height - b.size.height * k) / 2f
                 }
             },
             color = if (from.isSpecified && to.isSpecified) androidx.compose.ui.graphics.lerp(from, to, step) else Color.Unspecified,
@@ -2946,7 +3115,24 @@ private fun CommentMedia(body: String, extra: List<android.net.Uri>, nav: AppNav
                         if (value == null && redditId != null) value = CommentVideoStills.load(redditId)
                     }
                     val frame = still?.frame
-                    if (frame != null) {
+                    // It plays in place as feed videos do (#441): muted, looping, one at a time, while on
+                    // screen, per Settings › Autoplay media. A Reddit one once its shape is known, so
+                    // the comment doesn't change height under it.
+                    val settings by app.settings.state.collectAsState()
+                    val clip = remember(uri, redditId) {
+                        when {
+                            redditId != null -> "https://v.redd.it/$redditId/HLSPlaylist.m3u8"
+                            (uri.path ?: "").lowercase().endsWith(".gifv") -> uri.toString().replace(Regex("(?i)\\.gifv"), ".mp4")
+                            else -> uri.toString()
+                        }
+                    }
+                    if (autoplayNow(settings) && (redditId == null || still != null)) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val h = still?.let { (maxWidth / it.aspect.coerceIn(0.3f, 3f)).coerceAtMost(260.dp) } ?: 200.dp
+                            if (frame != null) Image(frame.asImageBitmap(), null, Modifier.fillMaxWidth().height(h).background(Color.Black), contentScale = ContentScale.Fit)
+                            InlineVideo(clip, height = h, onTap = { nav.openLink(uri.toString()) }, silent = redditId == null)
+                        }
+                    } else if (frame != null) {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val h = (maxWidth / still!!.aspect.coerceIn(0.3f, 3f)).coerceAtMost(260.dp)
                             Image(
@@ -3102,4 +3288,35 @@ internal fun SampleCommentThread(comments: List<Comment>, opAuthor: String, sett
             }
         }
     }
+}
+
+/**
+ * A community's about for the post page (#424), shared by the header shown while the comments
+ * load and the loaded one, so opening a post asks once. Kept a minute: membership can change.
+ */
+private object CommunityAbout {
+    private val asked = HashMap<String, Pair<Long, kotlinx.coroutines.Deferred<Subreddit?>>>()
+
+    fun get(name: String): kotlinx.coroutines.Deferred<Subreddit?> = synchronized(this) {
+        val key = name.lowercase()
+        val now = System.currentTimeMillis()
+        asked[key]?.takeIf { now - it.first < 60_000 }?.second
+            ?: app.scope.async { runCatching { app.repository.getSubredditAbout(name) }.getOrNull() }
+                .also { asked[key] = now to it }
+    }
+}
+
+/**
+ * Whether [words] (text to its size) fit in [width] beside [fixed] (icons, padding): the
+ * comment buttons' words show only then (#434), at whatever font size is set.
+ */
+@Composable
+private fun wordsFit(width: Dp, fixed: Dp, vararg words: Pair<String, androidx.compose.ui.unit.TextUnit>): Boolean {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 8)
+    val density = LocalDensity.current
+    // SemiBold: the widest the rows use, so it never overflows by a hair.
+    val px = words.sumOf { (w, size) ->
+        measurer.measure(w, TextStyle(fontSize = size, fontWeight = FontWeight.SemiBold), maxLines = 1).size.width
+    }
+    return width >= fixed + with(density) { px.toDp() }
 }

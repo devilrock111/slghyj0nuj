@@ -95,6 +95,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
@@ -784,6 +786,12 @@ fun SettingsList(
                 subtitle = "Default: the layout's 2 or 3 lines", onSelect = ctrl::setPostTextLines,
             )
         })
+        // On posts and the post page alike, and in the Layout preview (#427). Was under Media,
+        // for feeds only.
+        switch(
+            "Gallery carousel", "Galleries show a big image with the next ones beside it, on posts and the post page. Off: one image at a time",
+            Icons.Rounded.ViewCarousel, s.feedGalleryCarousel, ctrl::setFeedGalleryCarousel,
+        )
         // Light / dark, AMOLED, wallpaper colours, the accent and the palette style (#114):
         // the Theme & colours page's controls, each a row of its own like the rest (#375).
         add(Entry("d:sub-colour", null) { previewable("d:sub-colour", "Colour") })
@@ -1177,6 +1185,21 @@ fun SettingsList(
             "In a thread you've read before, the \"X new\" button that steps through the comments added since",
             Icons.Rounded.FiberNew, s.threadJumpNew, ctrl::setThreadJumpNew,
         )
+        switch(
+            "OP and NEW badges",
+            "Beside commenters' names: the post's author, and a dot on comments added since your last visit",
+            Icons.Outlined.Label, s.commentBadges, ctrl::setCommentBadges,
+        )
+        switch(
+            "User flairs in comments",
+            "A commenter's flair in that community, beside their name",
+            Icons.Outlined.Sell, s.userFlairsComments, ctrl::setUserFlairsComments,
+        )
+        switch(
+            "User flairs on posts",
+            "The poster's flair beside their name, on post cards and the post page",
+            Icons.Outlined.Sell, s.userFlairsPosts, ctrl::setUserFlairsPosts,
+        )
         divider("posts")
 
         // ---------------------------------------------------------------- Media
@@ -1210,10 +1233,6 @@ fun SettingsList(
         switch(
             "Loop videos", "Full-screen videos start over at the end. Off: they stop, with a replay button. GIFs always loop",
             Icons.Rounded.Repeat, s.loopVideos, ctrl::setLoopVideos,
-        )
-        switch(
-            "Gallery carousel in feeds", "Galleries show a big image with the next ones beside it. Off: one image at a time",
-            Icons.Rounded.ViewCarousel, s.feedGalleryCarousel, ctrl::setFeedGalleryCarousel,
         )
         switch("Blur NSFW media", "Tap to reveal blurred images", Icons.Rounded.BlurOn, s.blurNsfw, ctrl::setBlurNsfw)
         switch("Mini card: tap any image or video to open fullscreen", "When on, tapping any image or video in Mini cards — including NSFW — opens it fullscreen directly instead of the post", Icons.Outlined.Visibility, s.miniThumbDirectFullscreen, ctrl::setMiniThumbDirectFullscreen)
@@ -1315,6 +1334,16 @@ fun SettingsList(
                 )?.let(ctrl::setTranslateService)
             },
         )
+        // Its key is the AI summaries' one, on the AI page: a way there, as Azure and DeepL have
+        // their key here (r/IlayFR: "the 1st one is ticked but there is no set up option").
+        if (s.translateService == "openai") {
+            tile(
+                "AI key",
+                if (aiKeySet) "Set · change it in Settings › AI" else "Add your AI key in Settings › AI to translate with it",
+                Icons.Outlined.Key,
+                onClick = { nav.push(Route.SettingsSection("AI")) },
+            )
+        }
         if (s.translateService == "azure") {
             tile(
                 "Azure Translator key",
@@ -2108,7 +2137,7 @@ private fun TextScaleRow(label: String, value: Double, onChange: (Double) -> Uni
 
 /** Appearance's groups that have a Preview, and what it shows for each (#288). */
 private val APPEARANCE_PREVIEWS = mapOf(
-    "d:sub-layout" to PreviewKind.POST,
+    "d:sub-layout" to PreviewKind.LAYOUT,
     "d:sub-colour" to PreviewKind.POST,
     "d:sub-text" to PreviewKind.POST,
     "d:sub-comments" to PreviewKind.COMMENTS,

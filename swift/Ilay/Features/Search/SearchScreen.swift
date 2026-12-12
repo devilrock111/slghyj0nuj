@@ -90,6 +90,8 @@ struct SearchFetcher {
         // Only "From u/name" with no words of your own isn't a search to keep (#281).
         let (author, words) = splitAuthorQuery(q)
         if author != nil && words.isEmpty { return }
+        // A flair's posts open from a post's flair (#437): not a search you typed.
+        if splitFlairQuery(q).0 != nil { return }
         let list = Array(([q] + recent.filter { $0 != q }).prefix(12))
         prefs.setStringList(recentKey, list)
         recent = list
@@ -203,6 +205,9 @@ struct SearchScreen: View {
     /// A search in someone's posts ("author:name", from Profile): a "From u/name" token in
     /// the field, which holds only your own words (#271).
     @State private var authorTokens: [AuthorToken]
+    /// A community's posts with a flair ("flair_name:\"…\"", from a post's flair, #437): its tag
+    /// in the field the same way.
+    @State private var flair: String?
     @State private var tab = "Posts"
     /// Communities named like what's being typed (#190), asked once typing pauses.
     @State private var suggestions: [Subreddit] = []
@@ -222,8 +227,10 @@ struct SearchScreen: View {
         initialSort = sort
         initialTime = time
         _vm = State(initialValue: SearchViewModel(subreddit: subreddit))
-        let (author, words) = splitAuthorQuery(initial)
+        let (author, rest) = splitAuthorQuery(initial)
+        let (flair, words) = splitFlairQuery(rest)
         _text = State(initialValue: words)
+        _flair = State(initialValue: flair)
         _authorTokens = State(initialValue: author.map { [AuthorToken(name: $0)] } ?? [])
         // Read as it's pushed, like `SearchZoom`: the Posts tab's or a community's button.
         let from = app.navigator.zoomsNextSearch ? app.navigator.nextSearchFrame : nil
@@ -232,7 +239,8 @@ struct SearchScreen: View {
         wordsAfterIcon = subreddit == nil && app.settings.value.fullBarNewPost
     }
 
-    private var prompt: String { restricted ? "Search in r/\(subreddit ?? "")" : "Search Reddit" }
+    // As the "r/ and u/" setting shows names (#437).
+    private var prompt: String { restricted ? "Search in \(subredditName("r/\(subreddit ?? "")"))" : "Search Reddit" }
 
     /// The field's width: the page's, less 16 a side.
     private var fieldWidth: CGFloat { max(0, width - 32) }
@@ -257,7 +265,7 @@ struct SearchScreen: View {
 
     private func withAuthor(_ words: String) -> String {
         let w = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        return [authorTokens.first.map { "author:\($0.name)" }, w.isEmpty ? nil : w].compactMap { $0 }.joined(separator: " ")
+        return [authorTokens.first.map { "author:\($0.name)" }, flair.map { "flair_name:\"\($0)\"" }, w.isEmpty ? nil : w].compactMap { $0 }.joined(separator: " ")
     }
 
     private var restricted: Bool { subreddit != nil }
@@ -266,9 +274,11 @@ struct SearchScreen: View {
     private func doSearch(_ q: String, save: Bool = true) {
         let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return }
-        let (author, words) = splitAuthorQuery(t)
+        let (author, rest) = splitAuthorQuery(t)
+        let (f, words) = splitFlairQuery(rest)
         let tokens = author.map { [AuthorToken(name: $0)] } ?? []
         if authorTokens != tokens { authorTokens = tokens }
+        if flair != f { flair = f }
         if text != words { text = words }
         endEditing()
         suggestions = []
@@ -312,11 +322,43 @@ struct SearchScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Removes it")
             }
+            if let flair {
+                Button { self.flair = nil } label: {
+                    // Not a Label: the bar shows those as their icon alone. A flair as the post
+                    // showed it (#437): its images drawn, not their ":name:" codes; one not seen
+                    // this run (a saved search) shows its words alone.
+                    HStack(spacing: 4) {
+                        if let runs = flairLooks[flair], runs.contains(where: { $0.emoji != nil }) {
+                            ForEach(runs.indices, id: \.self) { i in
+                                if let emoji = runs[i].emoji {
+                                    SlotImage(url: emoji, pixels: 48).frame(width: 16, height: 16)
+                                } else if let text = runs[i].text {
+                                    Text(text).lineLimit(1)
+                                }
+                            }
+                        } else {
+                            Image(systemName: PostRow.flairSymbol(flair))
+                            Text(flair.replacingOccurrences(of: #":[\w-]+:"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces))
+                        }
+                    }
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .frame(maxWidth: 160)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(.secondarySystemFill), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                // Its words before the field's: the field gives way, up to the tag's 160.
+                .layoutPriority(1)
+                .accessibilityHint("Removes it")
+            }
             BarTextField(prompt: prompt, text: $text, autofocus: initialQuery.isEmpty) { doSearch(withAuthor(text)) }
-            if !text.isEmpty || !authorTokens.isEmpty {
+            if !text.isEmpty || !authorTokens.isEmpty || flair != nil {
                 Button("Clear", systemImage: "xmark.circle.fill") {
                     text = ""
                     authorTokens = []
+                    flair = nil
                     // Typing again, as the system field's ✕ did.
                     focusBarField(placeholder: prompt)
                 }
@@ -396,7 +438,7 @@ struct SearchScreen: View {
         }
         .task(id: text) {
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !restricted, authorTokens.isEmpty, t.count >= 2, t != vm.query else { suggestions = []; return }
+            guard !restricted, authorTokens.isEmpty, flair == nil, t.count >= 2, t != vm.query else { suggestions = []; return }
             try? await Task.sleep(for: .milliseconds(350))
             if Task.isCancelled { return }
             let hideNsfw = app.contentFilters.value.hideNsfw
@@ -407,12 +449,17 @@ struct SearchScreen: View {
         }
         // The field's ✕ (and Cancel): back to saved and recent searches.
         .onChange(of: text) { _, new in
-            if new.isEmpty && authorTokens.isEmpty && !vm.query.isEmpty { vm.clear() }
+            if new.isEmpty && authorTokens.isEmpty && flair == nil && !vm.query.isEmpty { vm.clear() }
         }
         // The "From u/" token removed: everyone's posts with your words, or back to the start.
         .onChange(of: authorTokens) { _, new in
             guard new.isEmpty, !vm.query.isEmpty, splitAuthorQuery(vm.query).0 != nil else { return }
-            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { vm.clear() } else { doSearch(text) }
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && flair == nil { vm.clear() } else { doSearch(withAuthor(text)) }
+        }
+        // The flair's tag removed: all the community's posts with your words, or back to the start.
+        .onChange(of: flair) { _, new in
+            guard new == nil, !vm.query.isEmpty, splitFlairQuery(vm.query).0 != nil else { return }
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && authorTokens.isEmpty { vm.clear() } else { doSearch(withAuthor(text)) }
         }
         .task {
             app.savedSearches.refresh()
@@ -734,6 +781,21 @@ private struct BarTextField: View {
 struct AuthorToken: Identifiable, Equatable {
     let name: String
     var id: String { name }
+}
+
+/// How the flairs tapped this run look (#437), by their text: the search tag draws them so.
+@MainActor var flairLooks: [String: [FlairRun]] = [:]
+
+/// "flair_name:\"Flair\" rest" → ("Flair", "rest"): a community's posts with a flair (#437).
+func splitFlairQuery(_ q: String) -> (String?, String) {
+    guard let m = q.range(of: #"(?i)(^|\s)flair_name:"[^"]+""#, options: .regularExpression) else {
+        return (nil, q.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    let token = q[m].trimmingCharacters(in: .whitespaces)
+    let name = String(token.dropFirst("flair_name:\"".count).dropLast())
+    let rest = (q[..<m.lowerBound] + " " + q[m.upperBound...])
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    return (name, rest)
 }
 
 /// "author:name rest" → ("name", "rest"): a search in someone's posts, and your own words (#271).

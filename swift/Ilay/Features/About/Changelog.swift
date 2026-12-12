@@ -12,6 +12,65 @@ struct Release: Identifiable {
 /// 2.0 (the native app, with Reddit Home). Add the new release at the top
 /// with every release.
 let CHANGELOG = [
+    Release(version: "2.0.171", date: "Dec 11, 2026", highlights: [
+        "Settings › Translation: with \"Your AI service\" picked, an AI key row shows whether your key is set and takes you to Settings › AI to add it (r/IlayFR)",
+    ]),
+    Release(version: "2.0.170", date: "Dec 11, 2026", highlights: [
+        "Translation: a second language with a region (English (UK)) isn't offered for text already in that language, and \"Nothing to translate\" now says when your phone can't translate a language rather than blaming your phone's language (r/IlayFR)",
+        "A collapsed comment's preview is in the comment's own font and size, no longer italic (#434)",
+    ]),
+    Release(version: "2.0.169", date: "Dec 10, 2026", highlights: [
+        "The side bar shows your picture and karma at once, as last loaded, and your favorite communities too, then updates them (#444)",
+        "A collapsed comment's one-line preview is at the comment's own text size (#434)",
+        "The search tag of a flair shows its images, not their :codes:, and \"Search in\" follows the r/ and u/ setting (#437)",
+    ]),
+    Release(version: "2.0.168", date: "Dec 10, 2026", highlights: [
+        "On a community's or a user's page, tapping the name in the folded top bar takes you back to the top (#431)",
+    ]),
+    Release(version: "2.0.167", date: "Dec 10, 2026", highlights: [
+        "Tapping a post's flair shows the community's posts with that flair: its search, with the flair as a tag in the field, newest first, with search's sorts and times (#437)",
+    ]),
+    Release(version: "2.0.166", date: "Dec 10, 2026", highlights: [
+        "Opening the app after iOS ended it overnight tries again when the network isn't up yet, rather than showing last night's posts as if they were new (#442)",
+    ]),
+    Release(version: "2.0.163", date: "Dec 9, 2026", highlights: [
+        "The New comment button shows while the comments load, and works then too (#424)",
+        "Join shows at once on the post page from your loaded subscriptions, rather than popping in with the comments (#424)",
+    ]),
+    Release(version: "2.0.162", date: "Dec 9, 2026", highlights: [
+        "The feed loads again by itself when the network comes back, if it couldn't reach Reddit when you opened the app (#428)",
+        "A load that hangs on opening the app is given up and tried again, rather than waiting up to a minute (#428)",
+    ]),
+    Release(version: "2.0.161", date: "Dec 9, 2026", highlights: [
+        "Home loads faster: it shows as soon as Reddit's first posts are read rather than waiting for ten, and the rest follow",
+        "Home's following pages come about half a second sooner",
+    ]),
+    Release(version: "2.0.160", date: "Dec 8, 2026", highlights: [
+        "Gallery carousel applies on the post page too, and moved to Settings › Appearance › Layout, shown in its preview (#427)",
+        "Flair and OP pills slightly thicker (#415)",
+    ]),
+    Release(version: "2.0.158", date: "Dec 8, 2026", highlights: [
+        "\"N posts hidden\" at the end of a feed is now \"N posts hidden · Why?\": tap it to see what hid them (posts you hid, hidden communities, content filters, Hide NSFW…) with a button to show each again (#419)",
+        "Post page: videos play by themselves, as in the feed, under Settings › Autoplay (#418)",
+        "A spoiler or NSFW video or GIF starts playing once you reveal it, in the feed and on the post page (#418)",
+        "Colour / Block / Open in the ⋯ menus follow the setting that hides \"u/\" (#420)",
+    ]),
+    Release(version: "2.0.157", date: "Dec 8, 2026", highlights: [
+        "User flairs and the OP badge are fully rounded pills, and flairs are in the accent colour again: the grey was too faint (#415)",
+        "Image viewer: no more Open in browser button (the post page still has one) (#416)",
+        "Galleries: a Download all button at the bottom of the viewer saves every image in order (#416)",
+        "Post page: the community's name is bolder, the same weight as in the bar it goes up into (#417)",
+    ]),
+    Release(version: "2.0.156", date: "Dec 8, 2026", highlights: [
+        "Image viewer: double-tap and hold, then slide down to zoom in or up to zoom out (one-finger zoom)",
+        "User flairs are now a neutral grey, so they aren't taken for post flairs or the OP badge (#415)",
+        "User flairs on post cards too, beside the poster's name; Settings › Posts & comments › User flairs in comments / on posts turn them off (#415)",
+        "A comment that's new since your last visit shows a small dot at the end of its header instead of a NEW label (#415)",
+    ]),
+    Release(version: "2.0.155", date: "Dec 8, 2026", highlights: [
+        "Colour a user from a comment's or post's ⋯ too; their name now sits on the full colour, in a darker or lighter shade of it; the picker takes a hex code (#407)",
+        "Settings › Posts & comments › OP and NEW badges: hide the badges beside commenters' names; NEW is no longer cut to \"NE\" at the end of a line (#412)",
+    ]),
     Release(version: "2.0.152", date: "Dec 7, 2026", highlights: [
         "Your flair in a community: each choice shows as the flair itself, with its emoji and colours; your flair shows the same way (#405)",
         "Colour a user: ⋯ on their profile › Colour user, and their name shows on that colour in comments and on posts; only on this device (#406)",

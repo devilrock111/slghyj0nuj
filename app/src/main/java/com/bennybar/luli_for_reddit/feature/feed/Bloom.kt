@@ -352,7 +352,11 @@ fun BloomTopBar(
         return
     }
     androidx.activity.compose.BackHandler(enabled = search.open) { search.close() }
-    LaunchedEffect(search.open) { if (search.open) collapsing?.fold() }
+    // Folded while searching, and kept so: a short result list is "at the top" too (#423).
+    LaunchedEffect(search.open, collapsing) {
+        collapsing?.held = search.open
+        if (search.open) collapsing?.fold()
+    }
     // Settings › Top bar › Full: the page's bar is the tabs' Full one (#285), a round search
     // bar between the ☰ / ← and the page's buttons, in place of its title.
     val full = collapsing == null && titleContent == null &&
@@ -491,8 +495,9 @@ private fun BarSearchRow(search: BarSearch, collapsing: Boolean, full: Boolean) 
     )
     if (!search.open && p == 0f) return
     val row = if (collapsing) {
-        // As CollapsingTitleBar's row: 10dp under the status bar, 48dp tall.
-        Modifier.statusBarsPadding().padding(top = 10.dp).height(48.dp)
+        // As CollapsingTitleBar's row: 10dp under the status bar, 48dp tall, and 8dp more
+        // of the bar's colour under the field, so the list doesn't run up against it (#409).
+        Modifier.statusBarsPadding().padding(top = 10.dp).height(56.dp)
     } else {
         Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets.add(WindowInsets(top = 2.dp))).height(64.dp)
     }
@@ -512,7 +517,9 @@ private fun BarSearchRow(search: BarSearch, collapsing: Boolean, full: Boolean) 
                     val h = constraints.maxHeight.toFloat()
                     val margin = 8.dp.toPx()
                     val ph = pillHeight.toPx()
-                    val to = androidx.compose.ui.geometry.Rect(margin, (h - ph) / 2, w - margin, (h + ph) / 2)
+                    // Under a collapsing title the field keeps to the buttons' row, at the top.
+                    val top = if (collapsing) 0f else (h - ph) / 2
+                    val to = androidx.compose.ui.geometry.Rect(margin, top, w - margin, top + ph)
                     val origin = search.origin
                     val base = me
                     val from = if (origin != null && base != null) origin.translate(-base.left, -base.top)

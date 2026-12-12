@@ -1,6 +1,8 @@
 package com.bennybar.luli_for_reddit.feature.feed
 
-import com.bennybar.luli_for_reddit.ui.userSpan
+import com.bennybar.luli_for_reddit.ui.appendName
+import com.bennybar.luli_for_reddit.ui.namePillContent
+import com.bennybar.luli_for_reddit.ui.userPillText
 import com.bennybar.luli_for_reddit.ui.nameThen
 import com.bennybar.luli_for_reddit.ui.userColor
 import com.bennybar.luli_for_reddit.ui.userPill
@@ -11,6 +13,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.LaunchedEffect
 import com.bennybar.luli_for_reddit.ui.theme.ScaledText
 import com.bennybar.luli_for_reddit.ui.theme.TextKind
+import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.SentimentVerySatisfied
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.RectangleShape
@@ -22,6 +30,7 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import com.bennybar.luli_for_reddit.model.UserFlair
 import com.bennybar.luli_for_reddit.feature.media.GalleryM3Carousel
+import com.bennybar.luli_for_reddit.feature.media.RevealedMedia
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -32,6 +41,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import com.bennybar.luli_for_reddit.feature.reminders.PostReminders
 import com.bennybar.luli_for_reddit.feature.web.rememberWebSignIn
 import com.bennybar.luli_for_reddit.nav.Route
+import com.bennybar.luli_for_reddit.ui.rememberPressShape
 import androidx.compose.material3.TextButton
 import kotlin.math.roundToInt
 import android.annotation.SuppressLint
@@ -59,7 +69,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material.icons.outlined.ModeComment
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.outlined.Info
@@ -72,13 +81,10 @@ import androidx.compose.material.icons.rounded.Gif
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Sell
-import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Share
 import com.bennybar.luli_for_reddit.feature.media.shareAsMedia
 import com.bennybar.luli_for_reddit.feature.media.canShareAsMedia
@@ -528,7 +534,7 @@ private fun LargeCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glow:
             ) }
             ArrivingFlair(p, s) {
                 Spacer(Modifier.height(8.dp))
-                Flair(it)
+                Flair(it, from = p)
             }
             CrosspostLine(p)
             ReminderLine(p)
@@ -569,7 +575,7 @@ private fun CardsCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glow:
             ) }
             ArrivingFlair(p, s) {
                 Spacer(Modifier.height(8.dp))
-                Flair(it)
+                Flair(it, from = p)
             }
             CrosspostLine(p)
             ReminderLine(p)
@@ -616,7 +622,7 @@ private fun MiniCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glow: 
                     ) }
                     ArrivingFlair(p, s) {
                         Spacer(Modifier.height(6.dp))
-                        Flair(it)
+                        Flair(it, from = p)
                     }
                     CrosspostLine(p)
                     ReminderLine(p)
@@ -662,8 +668,8 @@ private fun BannerMedia(p: Post, a: PostActions, s: Settings, height: Dp) {
         return
     }
     val url = feedImageUrl(p, s)
-    // Inline autoplay for videos (when enabled and not NSFW-blurred).
-    if (playsInline(p) && !blur && autoplayNow(s)) {
+    // Inline autoplay for videos (when enabled and not NSFW-blurred, or once revealed, #418).
+    if (playsInline(p) && (!blur || p.id in RevealedMedia.ids) && autoplayNow(s)) {
         val vurl = postVideoUrl(p)
         if (vurl.isNotEmpty() && !vurl.lowercase().endsWith(".gif")) {
             // The full-screen player grows out of the clip and back (#326).
@@ -741,7 +747,7 @@ private fun Thumb(p: Post, a: PostActions, s: Settings, size: Dp) {
 }
 
 @Composable
-private fun Header(p: Post, a: PostActions, s: Settings) {
+private fun Header(p: Post, a: PostActions, s: Settings) = ExactTaps {
     val cs = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         // Settings › Subreddit icons › Hidden (#343): no circle, the name starts the line.
@@ -769,13 +775,14 @@ private fun Header(p: Post, a: PostActions, s: Settings) {
                     append(subredditName(p.subredditPrefixed.ifEmpty { p.subreddit }, s.subredditPrefix))
                 }
                 append("  ·  ")
-                withLink(LinkAnnotation.Clickable("author") { a.openAuthor() }) { withStyle(userSpan(tint)) { append(userName(p.author, s.subredditPrefix)) } }
+                withLink(LinkAnnotation.Clickable("author") { a.openAuthor() }) { appendName(userName(p.author, s.subredditPrefix), tint) }
                 append("  ·  ${timeAgo(p.createdUtc)}")
             }
         }
         Text(
             text,
             Modifier.weight(1f).clickable(onClick = a::openSubreddit),
+            inlineContent = namePillContent(userName(p.author, s.subredditPrefix), tint, 13.sp, onClick = a::openAuthor),
             fontSize = 13.sp,
             color = cs.onSurfaceVariant,
             maxLines = 1,
@@ -797,14 +804,31 @@ private fun Header(p: Post, a: PostActions, s: Settings) {
     }
 }
 
+/**
+ * [from]'s flair opens its community's posts with that flair (#437): the community's search,
+ * the flair as a tag in its field, newest first. Pressed, the pill squares like other buttons.
+ */
 @Composable
-internal fun Flair(flair: UserFlair) {
+private fun Modifier.flairSearch(from: Post?, rest: Dp): Modifier {
+    val text = from?.linkFlairText?.takeIf { '"' !in it } ?: return background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(rest))
+    val nav = LocalNavigator.current
+    val press = rememberPressShape(rest)
+    return background(MaterialTheme.colorScheme.secondaryContainer, press.shape)
+        .clip(press.shape)
+        .clickable(press.source, ripple(), onClickLabel = "Posts with this flair") {
+            from.linkFlair?.let { FlairLooks.byText[text] = it }
+            nav.push(Route.Search(from.subreddit, "flair_name:\"$text\"", sort = "new"))
+        }
+}
+
+@Composable
+internal fun Flair(flair: UserFlair, from: Post? = null) {
     val cs = MaterialTheme.colorScheme
     val (text, emoji) = rememberFlairText(flair)
     Text(
         text,
         // A light tint, as on the selected filter chips: white flair emoji and text stay readable (#131).
-        Modifier.background(cs.secondaryContainer, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.flairSearch(from, 8.dp).padding(horizontal = 10.dp, vertical = 4.dp),
         fontSize = 12.sp,
         color = cs.onSecondaryContainer,
         inlineContent = emoji,
@@ -984,7 +1008,7 @@ private fun MediaPreview(p: Post, a: PostActions, s: Settings, radius: Dp = 16.d
     val aspect = if (w != null && h != null && h > 0) w.toFloat() / h else 16f / 9f
     // Inline autoplay for videos (when enabled and not NSFW-blurred), as in
     // the Cards and Calm layouts — Default only ever showed the poster.
-    if (playsInline(p) && !blurOf(p, s) && autoplayNow(s)) {
+    if (playsInline(p) && (!blurOf(p, s) || p.id in RevealedMedia.ids) && autoplayNow(s)) {
         val vurl = postVideoUrl(p)
         if (vurl.isNotEmpty() && !vurl.lowercase().endsWith(".gif")) {
             // The full-screen player grows out of the clip and back (#326).
@@ -1097,7 +1121,7 @@ private fun ActionsRow(p: Post, a: PostActions) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         VotePill(score, likes, onUp = { a.vote(1) }, onDown = { a.vote(-1) })
         Spacer(Modifier.width(8.dp))
-        CountChip(Icons.Outlined.ModeComment, compactNumber(numComments), onClick = a::openDetail)
+        CountChip(Icons.Outlined.Chat, compactNumber(numComments), onClick = a::openDetail)
         Spacer(Modifier.weight(1f))
         ReadToggle(p, a)
         IconButton(onClick = a::toggleSave) {
@@ -1120,7 +1144,7 @@ private fun SlimActionsRow(p: Post, a: PostActions) {
     Row(Modifier.padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         VotePill(live.score, live.likes, onUp = { a.vote(1) }, onDown = { a.vote(-1) }, slim = true)
         Spacer(Modifier.width(6.dp))
-        CountChip(Icons.Outlined.ModeComment, compactNumber(live.numComments), onClick = a::openDetail, slim = true)
+        CountChip(Icons.Outlined.Chat, compactNumber(live.numComments), onClick = a::openDetail, slim = true)
         Spacer(Modifier.weight(1f))
         CalmGhost(
             if (seen) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline,
@@ -1166,14 +1190,18 @@ fun VotePill(score: Int, likes: Boolean?, onUp: () -> Unit, onDown: () -> Unit, 
     val down = likes == false
     val countColor = if (up) votes.up else if (down) votes.down else cs.onSurfaceVariant
     // Either arrow pressed squares the pill off a little (M3 Expressive's press morph, #361).
-    val press = remember { MutableInteractionSource() }
+    // Each arrow has its own press, though: a shared one rippled both (#443).
+    val upPress = remember { MutableInteractionSource() }
+    val downPress = remember { MutableInteractionSource() }
+    val pressed = pressShown(upPress) || pressShown(downPress)
+    val corner by animateDpAsState(if (pressed) 20.dp * PRESSED_CORNER else 20.dp, MaterialTheme.motionScheme.fastSpatialSpec())
     Row(
-        modifier.background(cs.surfaceContainerHigh, pressMorphShape(press, 20.dp)),
+        modifier.background(cs.surfaceContainerHigh, RoundedCornerShape(corner)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MiniButton(Icons.Rounded.ArrowUpward, if (up) votes.up else cs.onSurfaceVariant, "Upvote", onUp, on = up, interaction = press, slim = slim)
+        MiniButton(Icons.Rounded.ArrowUpward, if (up) votes.up else cs.onSurfaceVariant, "Upvote", onUp, on = up, interaction = upPress, slim = slim)
         Text(compactNumber(score), fontWeight = FontWeight.Bold, color = countColor, fontSize = if (slim) 13.sp else TextUnit.Unspecified)
-        MiniButton(Icons.Rounded.ArrowDownward, if (down) votes.down else cs.onSurfaceVariant, "Downvote", onDown, on = down, interaction = press, slim = slim)
+        MiniButton(Icons.Rounded.ArrowDownward, if (down) votes.down else cs.onSurfaceVariant, "Downvote", onDown, on = down, interaction = downPress, slim = slim)
     }
 }
 
@@ -1352,7 +1380,7 @@ private fun CalmCardsCard(p: Post, a: PostActions, s: Settings, dim: Modifier, g
                 Row(Modifier.padding(start = 10.dp, top = 8.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     CalmActionGroup(live, a, withComments = false)
                     Spacer(Modifier.width(8.dp))
-                    CalmButtonGroup(listOf(CalmButton(Icons.Outlined.ModeComment, compactNumber(live.numComments), null, null, a::openDetail)))
+                    CalmButtonGroup(listOf(CalmButton(Icons.Outlined.Chat, compactNumber(live.numComments), null, null, a::openDetail)))
                     Spacer(Modifier.weight(1f))
                     CalmShareSave(live, a)
                 }
@@ -1406,7 +1434,7 @@ private fun CalmBody(p: Post, a: PostActions, s: Settings, mediaShape: androidx.
         letterSpacing = (-0.1).sp,
         color = cs.onSurface,
     ) }
-    ArrivingFlair(p, s) { CalmFlair(it, Modifier.padding(top = 8.dp)) }
+    ArrivingFlair(p, s) { CalmFlair(it, Modifier.padding(top = 8.dp), from = p) }
     CrosspostLine(p)
     ReminderLine(p)
     if (mediaShape != null) CalmMedia(p, a, s, mediaShape)
@@ -1435,7 +1463,7 @@ private fun CalmActionGroup(live: CalmLive, a: PostActions, withComments: Boolea
     val buttons = buildList {
         add(CalmButton(Icons.Rounded.ArrowUpward, compactNumber(live.score), "Upvote", if (up) votes.up else null, { a.vote(1) }, labelTint = if (down) votes.down else null))
         add(CalmButton(Icons.Rounded.ArrowDownward, null, "Downvote", if (down) votes.down else null, { a.vote(-1) }))
-        if (withComments) add(CalmButton(Icons.Outlined.ModeComment, compactNumber(live.numComments), null, null, a::openDetail))
+        if (withComments) add(CalmButton(Icons.Outlined.Chat, compactNumber(live.numComments), null, null, a::openDetail))
     }
     CalmButtonGroup(buttons)
 }
@@ -1593,14 +1621,22 @@ private fun CalmHeader(p: Post, a: PostActions, s: Settings) {
                     )
                 }
             } else {
-                Text(
-                    nameThen(userName(p.author), " · ${timeAgo(p.createdUtc)}", userColor(p.author)),
-                    Modifier.clickable(onClick = a::openAuthor),
-                    fontSize = 12.sp,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        nameThen(userName(p.author), " · ${timeAgo(p.createdUtc)}", userColor(p.author)),
+                        Modifier.clickable(onClick = a::openAuthor),
+                        inlineContent = namePillContent(userName(p.author), userColor(p.author), 12.sp),
+                        fontSize = 12.sp,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // The poster's flair in this community (#415); it gives way to the name.
+                    p.authorFlair?.takeIf { s.userFlairsPosts }?.let {
+                        Spacer(Modifier.width(6.dp))
+                        com.bennybar.luli_for_reddit.feature.post.FlairChip(it, Modifier.weight(1f, fill = false))
+                    }
+                }
             }
         }
         if (p.stickied) Icon(Icons.Rounded.PushPin, null, Modifier.size(16.dp), tint = cs.primary)
@@ -1667,8 +1703,8 @@ private fun CalmMedia(p: Post, a: PostActions, s: Settings, shape: androidx.comp
             return@BoxWithConstraints
         }
         val url = feedImageUrl(p, s)
-        // Inline autoplay for videos (when enabled and not NSFW-blurred).
-        if (playsInline(p) && !blur && autoplayNow(s)) {
+        // Inline autoplay for videos (when enabled and not NSFW-blurred, or once revealed, #418).
+        if (playsInline(p) && (!blur || p.id in RevealedMedia.ids) && autoplayNow(s)) {
             val vurl = postVideoUrl(p)
             if (vurl.isNotEmpty() && !vurl.lowercase().endsWith(".gif")) {
                 // The full-screen player grows out of the clip and back (#326).
@@ -1703,28 +1739,28 @@ private fun CalmMedia(p: Post, a: PostActions, s: Settings, shape: androidx.comp
 }
 
 /** A small icon matching common flair words, for a flair with no images. */
-private fun flairIcon(text: String): ImageVector {
+internal fun flairIcon(text: String): ImageVector {
     val t = text.lowercase()
     return when {
-        "discuss" in t -> Icons.Outlined.ModeComment
+        "discuss" in t -> Icons.Outlined.Forum
         "question" in t || "help" in t -> Icons.AutoMirrored.Rounded.HelpOutline
-        "news" in t -> Icons.Rounded.Newspaper
-        "meme" in t || "humor" in t || "funny" in t -> Icons.Rounded.SentimentSatisfied
-        t == "oc" || "image" in t || "photo" in t || "art" in t -> Icons.Rounded.Image
-        "video" in t -> Icons.Rounded.PlayArrow
-        else -> Icons.Rounded.Sell
+        "news" in t -> Icons.Outlined.Newspaper
+        "meme" in t || "humor" in t || "funny" in t -> Icons.Outlined.SentimentVerySatisfied // one smiling face (#426)
+        t == "oc" || "image" in t || "photo" in t || "art" in t -> Icons.Outlined.Image
+        "video" in t -> Icons.Outlined.PlayCircle
+        else -> Icons.Outlined.Sell
     }
 }
 
 /** Calm flair pill: 26dp, lightly tinted (#131), the flair's own images, or a matching icon when it has none. */
 @Composable
-fun CalmFlair(flair: UserFlair, modifier: Modifier = Modifier) {
+fun CalmFlair(flair: UserFlair, modifier: Modifier = Modifier, from: Post? = null) {
     val cs = MaterialTheme.colorScheme
     val (text, emoji) = rememberFlairText(flair)
     Row(
         modifier
             .height(26.dp)
-            .background(cs.secondaryContainer, RoundedCornerShape(13.dp))
+            .flairSearch(from, 13.dp)
             .padding(start = 8.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1932,7 +1968,7 @@ private fun CompactCard(p: Post, a: PostActions, s: Settings, dim: Modifier, glo
                     CompactTitle(p, FontWeight.Medium)
                     ArrivingFlair(p, s) {
                         Spacer(Modifier.height(6.dp))
-                        Flair(it)
+                        Flair(it, from = p)
                     }
                     CrosspostLine(p)
                     ReminderLine(p)
@@ -1975,7 +2011,7 @@ private fun CompactCardsCard(p: Post, a: PostActions, s: Settings, dim: Modifier
             CompactTitle(p, FontWeight.Normal)
             ArrivingFlair(p, s) {
                 Spacer(Modifier.height(6.dp))
-                Flair(it)
+                Flair(it, from = p)
             }
             CrosspostLine(p)
             ReminderLine(p)
@@ -2022,7 +2058,7 @@ private fun CompactSnippet(p: Post, s: Settings) {
 
 /** "r/sub · u/author · 2h · domain": r/sub opens the community, u/author the profile. */
 @Composable
-private fun CompactMeta(p: Post, a: PostActions, s: Settings) {
+private fun CompactMeta(p: Post, a: PostActions, s: Settings) = ExactTaps {
     val cs = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         val tint = userColor(p.author)
@@ -2034,19 +2070,23 @@ private fun CompactMeta(p: Post, a: PostActions, s: Settings) {
                     append(subredditName(p.subredditPrefixed.ifEmpty { p.subreddit }, s.subredditPrefix))
                 }
                 append(" · ")
-                withLink(LinkAnnotation.Clickable("author", plain) { a.openAuthor() }) { withStyle(userSpan(tint)) { append(userName(p.author, s.subredditPrefix)) } }
+                withLink(LinkAnnotation.Clickable("author", plain) { a.openAuthor() }) { appendName(userName(p.author, s.subredditPrefix), tint) }
                 append(" · ${timeAgo(p.createdUtc)}")
                 if (p.type != PostType.SELF && p.domain.isNotEmpty() && !p.domain.startsWith("self.")) append(" · ${p.domain}")
             }
         }
-        Text(text, Modifier.weight(1f), fontSize = 12.5.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text, Modifier.weight(1f),
+            inlineContent = namePillContent(userName(p.author, s.subredditPrefix), tint, 12.5.sp, onClick = a::openAuthor),
+            fontSize = 12.5.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
         CompactTags(p)
     }
 }
 
 /** The poster's picture, u/name over r/sub, and the time; the picture comes with the page's others (#270). */
 @Composable
-private fun PosterHeader(p: Post, a: PostActions, s: Settings) {
+private fun PosterHeader(p: Post, a: PostActions, s: Settings) = ExactTaps {
     val cs = MaterialTheme.colorScheme
     LaunchedEffect(p.authorFullname, p.authorIcon) { app.authorAvatars.wantPoster(p) }
     val icons by app.authorAvatars.icons.collectAsState()
@@ -2061,15 +2101,22 @@ private fun PosterHeader(p: Post, a: PostActions, s: Settings) {
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                userName(p.author),
-                Modifier.clickable(onClick = a::openAuthor).userPill(userColor(p.author)),
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = cs.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    userName(p.author),
+                    Modifier.clickable(onClick = a::openAuthor).userPill(userColor(p.author)),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = userColor(p.author)?.let(::userPillText) ?: cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // The poster's flair in this community (#415); it gives way to the name.
+                p.authorFlair?.takeIf { s.userFlairsPosts }?.let {
+                    Spacer(Modifier.width(6.dp))
+                    com.bennybar.luli_for_reddit.feature.post.FlairChip(it, Modifier.weight(1f, fill = false))
+                }
+            }
             Text(
                 subredditName(p.subredditPrefixed.ifEmpty { p.subreddit }, s.subredditPrefix),
                 Modifier.clickable(onClick = a::openSubreddit),
@@ -2111,7 +2158,7 @@ private fun CompactActions(p: Post, a: PostActions) {
     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         VotePill(live.score, live.likes, onUp = { a.vote(1) }, onDown = { a.vote(-1) })
         Spacer(Modifier.width(8.dp))
-        CountChip(Icons.Outlined.ModeComment, compactNumber(live.numComments), onClick = a::openDetail)
+        CountChip(Icons.Outlined.Chat, compactNumber(live.numComments), onClick = a::openDetail)
         Spacer(Modifier.weight(1f))
         CalmGhost(
             if (live.saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -2184,4 +2231,20 @@ private fun RoundVote(icon: ImageVector, label: String, on: Boolean, color: Colo
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(18.dp), tint = if (on) onVoteColor(color) else cs.onSurfaceVariant) }
+}
+
+/**
+ * A card's header links (community, poster) take taps on themselves only (#440): Android
+ * stretches small tap targets to 48dp, so the community's reached down over the title and
+ * a tap meant for the post opened the community. Everything else on the card opens the post.
+ */
+@Composable
+private fun ExactTaps(content: @Composable () -> Unit) {
+    val base = androidx.compose.ui.platform.LocalViewConfiguration.current
+    val exact = remember(base) {
+        object : androidx.compose.ui.platform.ViewConfiguration by base {
+            override val minimumTouchTargetSize: androidx.compose.ui.unit.DpSize = androidx.compose.ui.unit.DpSize.Zero
+        }
+    }
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides exact, content = content)
 }

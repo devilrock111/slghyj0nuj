@@ -1,6 +1,12 @@
 package com.bennybar.luli_for_reddit.feature.feed
 
+import com.bennybar.luli_for_reddit.feature.media.videoTime
+import com.bennybar.luli_for_reddit.feature.media.Scrubber
+import kotlinx.coroutines.delay
+import androidx.media3.common.C
+import androidx.compose.runtime.mutableLongStateOf
 import com.bennybar.luli_for_reddit.feature.media.SpeedButton
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.rounded.Replay
 import android.content.Context
 import android.view.TextureView
@@ -38,7 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.outlined.ModeComment
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -484,23 +489,15 @@ private fun GalleryPage(p: Post, decodeSize: coil3.size.Size, onTap: () -> Unit,
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
                 .padding(top = 60.dp)
                 .background(Color.Black.copy(alpha = 0.54f), CircleShape)
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                // Room around the count and the dots (#436): it was tight against both.
+                .padding(horizontal = 16.dp, vertical = 7.dp)
                 .semantics { contentDescription = "Image ${pager.currentPage + 1} of ${images.size}" },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text("${pager.currentPage + 1} / ${images.size}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             // Dots for a short gallery; a long one has only the count.
             if (images.size in 2..12) {
-                Row(Modifier.padding(top = 4.dp)) {
-                    for (j in images.indices) {
-                        Box(
-                            Modifier
-                                .padding(horizontal = 2.dp)
-                                .size(5.dp)
-                                .background(if (j == pager.currentPage) Color.White else Color.White.copy(alpha = 0.45f), CircleShape),
-                        )
-                    }
-                }
+                com.bennybar.luli_for_reddit.feature.media.PagerDots(pager, images.size, Modifier.padding(top = 5.dp))
             }
         }
     }
@@ -565,6 +562,40 @@ private fun VideoPage(p: Post, active: Boolean, video: BrowserVideo, decodeWidth
  * it) and its actions. The actions are the card's own ([PostActions]), so a
  * vote or save shows everywhere at once.
  */
+/**
+ * The clip's time and the full-screen viewer's seek bar (an r/IlayFR request), while the
+ * overlay shows: tap or drag it to jump. Not until the clip knows its length.
+ */
+@Composable
+private fun BrowserSeekBar(video: BrowserVideo) {
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var buffered by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(video) {
+        while (true) {
+            position = video.player.currentPosition
+            duration = video.player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+            buffered = video.player.bufferedPosition
+            delay(200)
+        }
+    }
+    if (duration <= 0L) return
+    Row(Modifier.padding(end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(videoTime(position), color = Color.White, fontSize = 12.sp)
+        Scrubber(
+            position = position,
+            duration = duration,
+            buffered = buffered,
+            onSeek = { ms ->
+                video.player.seekTo(ms)
+                position = ms
+            },
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+        )
+        Text(videoTime(duration), color = Color.White, fontSize = 12.sp)
+    }
+}
+
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PostOverlay(p: Post, video: BrowserVideo?, modifier: Modifier) {
@@ -611,6 +642,7 @@ private fun PostOverlay(p: Post, video: BrowserVideo?, modifier: Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(8.dp))
+        if (video != null && video.owner == p.id) BrowserSeekBar(video)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             VotePill(score, likes, onUp = { actions.vote(1) }, onDown = { actions.vote(-1) })
             Row(
@@ -621,7 +653,7 @@ private fun PostOverlay(p: Post, video: BrowserVideo?, modifier: Modifier) {
                     .semantics(mergeDescendants = true) { contentDescription = "${compactNumber(numComments)} comments" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.ModeComment, null, Modifier.size(18.dp), tint = white)
+                Icon(Icons.Outlined.Chat, null, Modifier.size(18.dp), tint = white)
                 Spacer(Modifier.width(6.dp))
                 Text(compactNumber(numComments), color = white)
             }
