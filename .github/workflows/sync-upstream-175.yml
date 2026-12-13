@@ -1,0 +1,67 @@
+# One-time workflow: merge upstream v2.0.175 (20839862) into fork main.
+# The merge has 1 known conflict (ContentFilters.kt, 1 hunk); it is
+# resolved by the included patch (resolve-175.patch), which keeps BOTH
+# sides: the fork's showNsfw param on rule() for the "Show all hidden
+# content" switch, and upstream's blocked-user rule (#453). The resulting
+# tree must exactly match the locally verified merge result (hash below);
+# otherwise the job fails WITHOUT pushing. The patch and this workflow
+# delete themselves in the merge commit, so main stays clean.
+name: Sync upstream v2.0.175 (one-time)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  merge-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out fork main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge upstream, apply resolution patch, verify, push
+        run: |
+          set -e
+          git config user.name "devilrock111"
+          git config user.email "devilrock111@users.noreply.github.com"
+          git remote add upstream https://github.com/bennybar/LuliReddit.git
+          git fetch upstream main
+          git checkout main
+          cp .github/workflows/resolve-175.patch /tmp/resolve-175.patch
+          # Merge upstream v2.0.175 exactly; the 1 known conflict
+          # (ContentFilters.kt) is expected.
+          git merge --no-commit --no-ff 20839862dd00f4509193d3973f84cf1149c518cd || true
+          # Conflict-marker labels differ (local merge used upstream/main,
+          # CI merges by hash); normalize before applying the patch.
+          sed -i 's|^>>>>>>> .*|>>>>>>> upstream/main|' app/src/main/java/com/bennybar/luli_for_reddit/state/ContentFilters.kt
+          git apply /tmp/resolve-175.patch
+          # Remove the one-time files so the merge commit is clean.
+          git rm -q .github/workflows/resolve-175.patch .github/workflows/sync-upstream-175.yml
+          git add -A
+          # Safety checks: no conflict markers anywhere in the Kotlin source.
+          if grep -rE '<<<<<<<|>>>>>>>' app/src/main/java/com/bennybar/luli_for_reddit/ --include='*.kt'; then
+            echo "ERROR: conflict markers remain; aborting without pushing."
+            exit 1
+          fi
+          # The resolution kept both sides: fork's showNsfw wiring and
+          # upstream's blocked-user rule (#453).
+          grep -q 'fun rule(p: Post, viewingSubreddit: String? = null, showNsfw: Boolean = false)' app/src/main/java/com/bennybar/luli_for_reddit/state/ContentFilters.kt
+          grep -q 'if (hideNsfw && !showNsfw && p.over18) return "nsfw" to ""' app/src/main/java/com/bennybar/luli_for_reddit/state/ContentFilters.kt
+          grep -q 'return "blocked" to p.author.lowercase()' app/src/main/java/com/bennybar/luli_for_reddit/state/ContentFilters.kt
+          grep -q 'showNsfw = settings.forceShowHidden' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/PostListView.kt
+          # Both custom Settings switches still present.
+          grep -q 'miniThumbDirectFullscreen' app/src/main/java/com/bennybar/luli_for_reddit/feature/settings/SettingsScreen.kt
+          grep -q 'forceShowHidden' app/src/main/java/com/bennybar/luli_for_reddit/feature/settings/SettingsScreen.kt
+          # All 4 SpoilerOr call sites pass the Settings param; none bare.
+          [ "$(grep -c 'SpoilerOr(p, s)' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/PostCard.kt)" = "4" ]
+          ! grep -q 'SpoilerOr(p)' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/PostCard.kt
+          # Spoiler reveal + quote handling intact.
+          grep -q 'revealSpoilers' app/src/main/java/com/bennybar/luli_for_reddit/feature/markdown/RedditMarkdown.kt
+          grep -q 'onQuote' app/src/main/java/com/bennybar/luli_for_reddit/feature/markdown/RedditMarkdown.kt
+          grep -q 'revealSpoilers' app/src/main/java/com/bennybar/luli_for_reddit/feature/feed/SnippetMarkdown.kt
+          # The merged tree must exactly match the locally verified result.
+          TREE=$(git write-tree)
+          [ "$TREE" = "cb8af5d75fc4e92db7dc4783340f2272aad60474" ] || { echo "ERROR: unexpected merge tree $TREE; aborting without pushing."; exit 1; }
+          git commit -m "Sync upstream v2.0.175"
+          git merge-base --is-ancestor 20839862dd00f4509193d3973f84cf1149c518cd HEAD || { echo "ERROR: upstream not merged"; exit 1; }
+          git push origin main
