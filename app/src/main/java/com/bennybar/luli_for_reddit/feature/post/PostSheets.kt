@@ -1,5 +1,8 @@
 package com.bennybar.luli_for_reddit.feature.post
 
+import com.bennybar.luli_for_reddit.model.PostType
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.ui.text.style.TextOverflow
 import com.bennybar.luli_for_reddit.ui.rememberPressShape
 import com.bennybar.luli_for_reddit.ui.sendingButtonColors
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -155,6 +158,47 @@ fun copyToClipboard(text: String) {
     // No snackbar host over another app (the shared summary); Android shows
     // its own clipboard confirmation there.
     app.navigatorOrNull?.showSnackbar("Copied")
+}
+
+/** A link's long press in a post or comment (#451): its address, and Copy / Share / Open in browser. */
+fun showLinkActionsSheet(href: String) {
+    // Reddit's own relative links (/r/…, /u/…) as the full address.
+    val url = if (href.startsWith("/")) "https://www.reddit.com$href" else href
+    Overlays.launch { done -> LinkActionsSheet(url, done) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LinkActionsSheet(url: String, done: () -> Unit) {
+    val sheet = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
+    // Ignore taps briefly so the press that opened the sheet can't fall through onto an item.
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(300); armed = true }
+    fun pick(action: () -> Unit) {
+        if (!armed) return
+        scope.hideThen(sheet) {
+            done()
+            action()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = done, sheetState = sheet) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            Text(
+                url,
+                Modifier.padding(start = 22.dp, end = 22.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            MenuGroup {
+                item("Copy link", Icons.Outlined.ContentCopy) { pick { copyToClipboard(url) } }
+                item("Share link", Icons.Outlined.Share) { pick { app.navigatorOrNull?.share(url) } }
+                item("Open in browser", Icons.AutoMirrored.Rounded.OpenInNew) { pick { app.navigatorOrNull?.openInBrowser(url) } }
+            }
+        }
+    }
 }
 
 /** The Bloom filled input: radius 18, no underline. */
@@ -560,6 +604,16 @@ private fun PostActionsSheet(post: Post, onComment: (() -> Unit)?, onSort: (susp
                     ) {
                         if (seen) app.history.removeViewed(post.id) else app.history.markViewed(post)
                     }
+                }
+                // The post's image, gallery or video, without opening it (r/IlayFR).
+                if (com.bennybar.luli_for_reddit.feature.feed.isBrowsableMedia(post)) {
+                    val what = when (post.type) {
+                        PostType.VIDEO -> "video"
+                        PostType.GIF -> "GIF"
+                        PostType.GALLERY -> if (post.gallery.size > 1) "all ${post.gallery.size} images" else "image"
+                        else -> "image"
+                    }
+                    act(Icons.Outlined.Download, "Download $what") { com.bennybar.luli_for_reddit.feature.media.downloadPostMedia(post) }
                 }
                 act(
                     if (savedOffline) Icons.Rounded.OfflinePin else Icons.Outlined.DownloadForOffline,
