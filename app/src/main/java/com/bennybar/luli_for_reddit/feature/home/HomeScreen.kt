@@ -36,6 +36,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.DrawerValue
@@ -681,7 +682,7 @@ private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, 
             for (i in tabOrder(settings, username != null)) {
                 val item = navItems[i]
                 if (i == 3 && username != null) continue
-                NavigationDrawerItem(
+                SideBarRow(
                     label = { Text(item.label) },
                     icon = { Icon(if (i == selected) item.on else item.off, null) },
                     badge = if (i == 2 && unread > 0) ({ Text(if (unread > 99) "99+" else "$unread") }) else null,
@@ -692,7 +693,7 @@ private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, 
             HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 16.dp), color = cs.surfaceVariant)
             // The Digest, while it's on: first, as it's a daily read (with the tabs when it's one).
             if (settings.digestEnabled && settings.digestPlace != 1 && username != null) {
-                NavigationDrawerItem(
+                SideBarRow(
                     label = { Text("Digest") },
                     icon = { Icon(if (current == Route.Digest) Icons.Rounded.Newspaper else Icons.Outlined.Newspaper, null) },
                     selected = current == Route.Digest,
@@ -736,7 +737,7 @@ private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, 
                         // Moved below a subreddit list: set apart from it.
                         if (afterList) HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 16.dp), color = cs.surfaceVariant)
                         afterList = false
-                        NavigationDrawerItem(
+                        SideBarRow(
                             label = { Text(item.label) },
                             icon = { Icon(if (route == current) item.selectedIcon else item.icon, null) },
                             selected = route == current,
@@ -766,6 +767,25 @@ private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, 
     }
 }
 
+/** A side bar row whose pill squares off a little while pressed, as the app's buttons do (#477). */
+@Composable
+private fun SideBarRow(
+    label: @Composable () -> Unit, icon: @Composable () -> Unit, selected: Boolean, onClick: () -> Unit,
+    badge: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier,
+) {
+    val press = com.bennybar.luli_for_reddit.ui.rememberPressShape(28.dp)
+    // An unselected row has no fill, so its shape only showed in the ripple's quick flash:
+    // a light fill while pressed (at least a tap's 160 ms) shows it squaring off.
+    val pressed = com.bennybar.luli_for_reddit.ui.pressShown(press.source)
+    NavigationDrawerItem(
+        label = label, selected = selected, onClick = onClick, modifier = modifier, icon = icon, badge = badge,
+        shape = press.shape, interactionSource = press.source,
+        colors = NavigationDrawerItemDefaults.colors(
+            unselectedContainerColor = if (pressed) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent,
+        ),
+    )
+}
+
 /** A titled list of subreddits in the side bar (#63); when it has none, [empty], or nothing. */
 @Composable
 private fun SideBarSubs(
@@ -782,7 +802,7 @@ private fun SideBarSubs(
     for ((i, sub) in subs.withIndex()) {
         // A followed user is a subscription to their profile, u_<name>.
         val route = if (sub.name.startsWith("u_")) Route.User(sub.name.removePrefix("u_")) else Route.Subreddit(sub.name)
-        NavigationDrawerItem(
+        SideBarRow(
             label = { Text(subredditName(sub.namePrefixed), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             icon = { LetterAvatar(sub.name, 28.dp, cs.secondaryContainer, cs.onSecondaryContainer, imageUrl = sub.iconUrl, fontSize = 13.sp) },
             // Recently visited: how often you opened it (#92).

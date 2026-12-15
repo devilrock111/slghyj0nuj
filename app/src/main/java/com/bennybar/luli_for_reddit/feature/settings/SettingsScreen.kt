@@ -458,7 +458,7 @@ fun SettingsList(
             pickOption(PostSort.entries.map { PickOption(it, it.label) }, s.defaultSort)?.let(ctrl::setDefaultSort)
         })
         switch(
-            "Posts tab shows r/all", "Instead of your frontpage, which Explore's All button opens then. For You, Blend and Reddit Home don't apply.",
+            "Posts tab shows r/all", "Instead of your frontpage, which Explore's All button opens then. For You, Blend and Reddit Home don't apply. Reddit has retired r/all: with the website sign-in it stays empty.",
             Icons.Rounded.Public, s.postsTabAll, ctrl::setPostsTabAll,
         )
         // Which feed the Posts tab shows: the same choice as the chips at its top, and
@@ -538,6 +538,9 @@ fun SettingsList(
             "Refresh feed on open", "Home / For You: coming back to Ilay after a minute or more loads new posts, however long the feed is kept",
             Icons.Rounded.Refresh, s.refreshFeedOnOpen, ctrl::setRefreshFeedOnOpen,
         )
+        tile("Feed activity", "When your feeds loaded, and why: copy it into a report if a feed shows old posts", Icons.Outlined.History) {
+            nav.push(Route.FeedActivity)
+        }
         switch(
             "\"New posts\" button", "Back on a feed that has newer posts, offer them with a button at the top. Off: pull down to refresh instead",
             Icons.Rounded.ArrowUpward, s.newPostsPill, ctrl::setNewPostsPill,
@@ -1863,7 +1866,7 @@ private fun showSwipeSettings() {
             @Composable
             fun SwipeRow(label: String, key: String, value: SwipeAction, forPosts: Boolean) {
                 val options = SwipeAction.entries.filter {
-                    if (forPosts) it != SwipeAction.COLLAPSE
+                    if (forPosts) it != SwipeAction.COLLAPSE && it != SwipeAction.TRANSLATE
                     else it != SwipeAction.HIDE && it != SwipeAction.DISMISS && it != SwipeAction.HIDE_SUB
                 }
                 var open by remember { mutableStateOf(false) }

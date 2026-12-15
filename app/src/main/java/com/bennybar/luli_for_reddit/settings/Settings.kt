@@ -1,5 +1,6 @@
 package com.bennybar.luli_for_reddit.settings
 
+import androidx.compose.material.icons.rounded.Translate
 import com.bennybar.luli_for_reddit.ui.SearchIcon
 import com.bennybar.luli_for_reddit.feature.post.SummaryPrompt
 import androidx.compose.material.icons.Icons
@@ -164,6 +165,14 @@ enum class HomeFab(val label: String) {
     SCROLL_TOP("Scroll to top"),
     REFRESH("Refresh"),
     HIDE_READ("Hide read posts"), // takes the posts you've read off the list on screen (#99)
+    BROWSE_MEDIA("Browse media"), // one tap into Browse media (#465)
+}
+
+/** Which media posts Browse media shows (#468). Persisted by index (`browseMediaKind`). */
+enum class BrowseMediaKind(val label: String) {
+    ALL("All media"),
+    IMAGES("Images"),
+    VIDEOS("Videos & GIFs"),
 }
 
 /** The floating button in a thread (#90). Persisted by index (`threadFab`), so new ones go at the end. */
@@ -212,7 +221,8 @@ enum class SwipeAction(val key: String, val label: String, val icon: ImageVector
     HIDE("hide", "Hide", Icons.Rounded.VisibilityOff), // posts only
     DISMISS("dismiss", "Dismiss (Home / For You)", Icons.Rounded.Close), // posts only; local, 24h
     HIDE_SUB("hideSub", "Hide subreddit 7 days (front page)", Icons.Rounded.DoNotDisturbOn), // posts only; local
-    COLLAPSE("collapse", "Collapse", Icons.Rounded.UnfoldLess); // comments only
+    COLLAPSE("collapse", "Collapse", Icons.Rounded.UnfoldLess), // comments only
+    TRANSLATE("translate", "Translate", Icons.Rounded.Translate); // comments only (#466): Translate / Show original
 
     companion object {
         fun parse(key: String?, fallback: SwipeAction) = entries.firstOrNull { it.key == key } ?: fallback
@@ -351,6 +361,7 @@ data class Settings(
     val autoplayWifiOnly: Boolean = false, // ...only on an unmetered network (Wi-Fi); see [autoplayMode]
     val autoplaySound: Boolean = false, // feed videos start unmuted (#23)
     val viewerMuted: Boolean = false, // full-screen videos start muted (#51)
+    val browseMediaKind: BrowseMediaKind = BrowseMediaKind.ALL, // which posts Browse media pages through (#468)
     val viewerControlsHidden: Boolean = false, // full-screen videos open with their controls hidden; a tap shows them (#365)
     val loopVideos: Boolean = true, // full-screen and Browse media videos start over at the end; off: they stop, with a replay button (#156). GIFs always loop
     val feedGalleryCarousel: Boolean = true, // galleries in feeds as the M3 carousel (else one image at a time)

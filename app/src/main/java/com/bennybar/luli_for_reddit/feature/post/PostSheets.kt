@@ -1,5 +1,7 @@
 package com.bennybar.luli_for_reddit.feature.post
 
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmark
 import com.bennybar.luli_for_reddit.model.PostType
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.ui.text.style.TextOverflow
@@ -615,6 +617,14 @@ private fun PostActionsSheet(post: Post, onComment: (() -> Unit)?, onSort: (susp
                     }
                     act(Icons.Outlined.Download, "Download $what") { com.bennybar.luli_for_reddit.feature.media.downloadPostMedia(post) }
                 }
+                // Reddit's Save here too (#467): on a post's page the row's bookmark could be pushed
+                // off the edge, and Reddit's own menu has it.
+                if (!anonymousSession()) {
+                    val saved = app.postOverrides.effective(post).saved
+                    act(if (saved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder, if (saved) "Unsave" else "Save") {
+                        com.bennybar.luli_for_reddit.feature.feed.PostActions(post, app.navigator).toggleSave()
+                    }
+                }
                 act(
                     if (savedOffline) Icons.Rounded.OfflinePin else Icons.Outlined.DownloadForOffline,
                     if (savedOffline) "Remove offline copy" else "Save for offline",
@@ -883,7 +893,7 @@ suspend fun confirmBlockUser(username: String) {
             text = {
                 Text(
                     "You won't see their posts, comments, or messages anymore. You can " +
-                        "unblock them later in Reddit settings.",
+                        "unblock them later on their profile.",
                 )
             },
             confirmButton = { Button(onClick = { done(true) }) { Text("Block") } },
@@ -898,6 +908,17 @@ suspend fun confirmBlockUser(username: String) {
         snack("Blocked u/$username")
     } catch (e: Exception) {
         snack("Could not block: ${errorText(e)}")
+    }
+}
+
+/** Unblocks a user from their profile (#472); their posts and comments show again at once. */
+suspend fun unblockUser(username: String) {
+    try {
+        app.repository.unblockUser(username)
+        app.contentFilters.remove("blocked", username.lowercase())
+        snack("Unblocked ${userName(username)}")
+    } catch (e: Exception) {
+        snack("Could not unblock: ${errorText(e)}")
     }
 }
 

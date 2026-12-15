@@ -55,6 +55,66 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.183", "Dec 15, 2026",
+        listOf(
+            "r/all says Reddit has retired it, with a button to r/popular, instead of a blank feed: with the website sign-in Reddit now sends it back empty",
+            "With Mark read on scroll on, posts you see in Browse media count as read too, so Hide read posts skips them later (#480)",
+        ),
+    ),
+    Release(
+        "2.0.182", "Dec 15, 2026",
+        listOf(
+            "Side bar items that aren't selected show a light fill while pressed, so you see them square off too, not just a quick flash (#477)",
+        ),
+    ),
+    Release(
+        "2.0.181", "Dec 15, 2026",
+        listOf(
+            "Home loads new posts when Android reopened Ilay's screen without restarting the app, as it does on any return, instead of showing the old ones until you pulled down (#470)",
+            "Unblock a user from their profile: its ⋯ menu, or the Unblock button on a blocked user's page, which now says they're blocked instead of \"You don't have permission\" (#472)",
+            "The refresh spinner moves up with the top bar as it slides away (#473)",
+            "Back from Browse media to a post further down folds the big header, as scrolling there does (#474)",
+            "A user's flair sits closer to their name and the time on post cards (#475)",
+            "Browse media's menus and the post's ⋯ sheet are always black, like the page (#476)",
+            "Side bar items square off a little while pressed, as the app's buttons do (#477)",
+            "Explore's carousels keep the name and Join on mid-size cards; only the narrow one at the edge hides them (#478)",
+        ),
+    ),
+    Release(
+        "2.0.180", "Dec 14, 2026",
+        listOf(
+            "A RedGifs clip your phone can't play in HD plays RedGifs' SD file, with the same sound, in Browse media and the full-screen viewer (#469)",
+            "Browse media tries a video's other addresses before saying it can't be played, as the feed does",
+            "A community feed that opened before the network was up loads again when it's back, as Home does (#470)",
+            "Feed activity covers community feeds too, with their checks for new posts (#470)",
+        ),
+    ),
+    Release(
+        "2.0.179", "Dec 14, 2026",
+        listOf(
+            "Settings › Feed › Feed activity: when Home / For You loaded, what started it and what came back, to copy into a report if the feed shows old posts on opening (#470)",
+        ),
+    ),
+    Release(
+        "2.0.178", "Dec 14, 2026",
+        listOf(
+            "Browse media can show only images, or only videos and GIFs: the filter button at its top, kept for next time (#468)",
+            "RedGifs clips in Browse media and the full-screen viewer always play RedGifs' own file, which has the sound, as the feed does (#469)",
+        ),
+    ),
+    Release(
+        "2.0.177", "Dec 14, 2026",
+        listOf(
+            "Browse media: a pause button, and the speed and sound buttons moved next to the seek bar, so Share and ⋯ no longer go off the screen on videos (#465)",
+            "Browse media on profiles: in a user's ⋯ menu (#465)",
+            "Browse media can be your floating button, on Home and in communities: Settings › Navigation › Floating button (#465)",
+            "Back from a community, profile or comments opened from Browse media goes straight to it, without the feed flashing first (#465)",
+            "A post's page always shows its Save button: with Translate there too, it could be pushed off the edge, and now Share makes room instead. Save is in the post's ⋯ menu too (#467)",
+            "Translate can be a comment swipe action: Settings › Posts & comments › Swipe actions (#466)",
+            "Usernames on comments and on a post's page press as a pill (#463), and the ⋯ panel's shadow no longer blinks as it bounces open (#461)",
+        ),
+    ),
+    Release(
         "2.0.176", "Dec 13, 2026",
         listOf(
             "A community's description card no longer jumps when you change the sort: 2.0.175's fix missed the moment the posts load (#460)",

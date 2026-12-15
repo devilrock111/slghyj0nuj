@@ -22,6 +22,7 @@ import com.bennybar.luli_for_reddit.ui.RefreshBox
 import com.bennybar.luli_for_reddit.ui.Loading
 import com.bennybar.luli_for_reddit.core.timeAgoPhrase
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -182,6 +183,8 @@ fun PostListView(
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     topPadding: Dp = 0.dp, // room for a top bar floating over the list
+    /** How far up (px) that bar has slid away: the refresh spinner follows it (#473). */
+    barShift: () -> Int = { 0 },
     listState: LazyListState = rememberFeedListState(),
     /**
      * Past the chips in the list, a second row of them floats here (#73): where
@@ -379,7 +382,10 @@ fun PostListView(
         when {
             !resumedOnce -> {
                 resumedOnce = true
-                if (!isFrontpage) controller.reloadIfOld()
+                // Home kept in memory under a new screen (Android replaced it without ending
+                // the app, e.g. swiped from recents on some phones): it was loaded long ago,
+                // so it follows "Keep feed for" as a return would (#470). A new feed is loading.
+                if (isFrontpage) controller.refreshIfExpired() else controller.reloadIfOld()
             }
             isFrontpage -> controller.refreshIfExpired()
             // A favorite shown on Home (#311) follows Home's "Refresh feed on open".
@@ -439,6 +445,7 @@ fun PostListView(
             onRefresh = { refresh() },
             modifier = Modifier.fillMaxSize(),
             indicatorPadding = topPadding,
+            indicatorShift = barShift,
         ) {
             val dv = digestView
             if (dv != null) {
@@ -697,6 +704,16 @@ private fun FeedList(
                     state.loadingMore -> Loading()
                     state.moreFailed -> LoadMoreFailed(controller::loadMore)
                     state.hasMore -> {}
+                    // Reddit has retired r/all: with the website sign-in it comes back empty, not as an error.
+                    posts.isEmpty() && feedKey.equals("all", ignoreCase = true) -> {
+                        val nav = LocalNavigator.current
+                        Text(
+                            "Reddit has retired r/all, so it comes back empty.",
+                            Modifier.padding(horizontal = 32.dp),
+                            color = muted, textAlign = TextAlign.Center,
+                        )
+                        TextButton(onClick = { nav.openSubreddit("popular") }, Modifier.padding(top = 8.dp)) { Text("Open r/popular") }
+                    }
                     else -> Text("— end —", color = muted)
                 }
                 if (hidden > 0) {

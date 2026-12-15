@@ -432,7 +432,7 @@ fun PostCard(listed: Post, modifier: Modifier = Modifier, swipeOverride: Pair<Sw
         // Only Home / For You can dismiss; elsewhere this side does nothing.
         SwipeAction.DISMISS -> if (dismissible) SwipeSpec(action.icon, cs.secondary) { dismissPost(post) } else null
         SwipeAction.HIDE_SUB -> if (frontpage) SwipeSpec(action.icon, cs.tertiary) { hideSubFromHome(post) } else null
-        SwipeAction.COLLAPSE, SwipeAction.NONE -> null
+        SwipeAction.COLLAPSE, SwipeAction.TRANSLATE, SwipeAction.NONE -> null
     }
     // A screen can replace the swipe actions (Saved: both sides unsave).
     val startSpec = swipeOverride?.first ?: remember(settings.swipePostStart, actions, votes, cs, dismissible, frontpage) { swipe(settings.swipePostStart) }
@@ -1638,9 +1638,9 @@ private fun CalmHeader(p: Post, a: PostActions, s: Settings) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     // The poster's flair in this community (#415); it gives way to the name.
+                    // 6dp from the time: the pill's 4dp padding, drawn 4dp left, already leaves 8 (#475).
                     p.authorFlair?.takeIf { s.userFlairsPosts }?.let {
-                        Spacer(Modifier.width(6.dp))
-                        com.bennybar.luli_for_reddit.feature.post.FlairChip(it, Modifier.weight(1f, fill = false))
+                        com.bennybar.luli_for_reddit.feature.post.FlairChip(it, Modifier.weight(1f, fill = false).offset(x = (-2).dp))
                     }
                 }
             }
