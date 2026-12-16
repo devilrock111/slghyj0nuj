@@ -55,6 +55,35 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.187", "Dec 16, 2026",
+        listOf(
+            "Pull to refresh: on feeds only the posts come down, and the chips stay put, as in Inbox (#485)",
+            "Pull to refresh: let go past the loading indicator and the list springs back to it with the same bounce (#484)",
+            "Pull to refresh: the indicator sits halfway between what's above it and the list (#484)",
+            "Pull to refresh: scrolling while it refreshes takes the list back up under the indicator, with no blank band left above it (#485)",
+            "Pull to refresh: pushing the indicator away no longer folds the expandable header in one go; it folds as you keep scrolling (#486)",
+            "Search: pull to refresh keeps the results on screen under its indicator, instead of swapping them for a loading screen (#487)",
+            "Catbox uploads that never finish end with an error after a while, so you can try again (#488)",
+        ),
+    ),
+    Release(
+        "2.0.186", "Dec 16, 2026",
+        listOf(
+            "Explore's carousels: the narrow card at the edge shows its name and Join cut off, as its picture is, rather than hiding them (#478)",
+            "Side bar: your name at the top shows only the accent fill when pressed, without a grey layer over it (#483)",
+            "Pull to refresh: the list follows your finger right under the loading indicator, which no longer sits on the chips, and springs back once refreshed (#484)",
+        ),
+    ),
+    Release(
+        "2.0.185", "Dec 16, 2026",
+        listOf(
+            "Swiping a reply down, or tapping the thread above it, folds it into a small bar with your text kept, so you can read and scroll the thread; tap the bar to go on. Back asks what to do with it (#481)",
+            "A light tick when a tap folds or unfolds a comment (#482)",
+            "Pull to refresh brings the list down with it, and it springs back once refreshed (#484)",
+            "Side bar items fade their press fill in and out, and your name at the top squares off when pressed like the rest (#483)",
+        ),
+    ),
+    Release(
         "2.0.183", "Dec 15, 2026",
         listOf(
             "r/all says Reddit has retired it, with a button to r/popular, instead of a blank feed: with the website sign-in Reddit now sends it back empty",

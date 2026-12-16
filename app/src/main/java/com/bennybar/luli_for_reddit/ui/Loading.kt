@@ -10,6 +10,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
@@ -58,9 +76,57 @@ fun RefreshBox(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val state = rememberPullToRefreshState()
-    // Out (being pulled): the Expandable header leaves the scroll to it (#235).
+    val refreshingNow by rememberUpdatedState(isRefreshing)
+    // Out (being pulled): the Expandable header leaves the scroll to it (#235). Not while it
+    // refreshes: pushing up can't put it away then, so the header folds as usual.
     LaunchedEffect(state) {
-        snapshotFlow { state.distanceFraction > 0f }.distinctUntilChanged().collect { PullToRefreshActivity.pulling = it }
+        snapshotFlow { state.distanceFraction > 0f && !refreshingNow }.distinctUntilChanged().collect { PullToRefreshActivity.pulling = it }
+    }
+    // The content comes down with the pull, right under the indicator (#484): it follows the
+    // finger exactly, and springs (with a bounce) only when let go: past the indicator, back
+    // to it as the refresh starts, and back up once it's done.
+    // (Easing after the finger had it lag the indicator, which then sat on the chips.)
+    val drop = remember { Animatable(0f) }
+    var settling by remember { mutableStateOf(false) }
+    // Pushed back up while it refreshes (#485): it stays up, under the indicator, until the
+    // indicator is gone, instead of leaving a gap above a list scrolled away from its top.
+    var tucked by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        snapshotFlow { state.distanceFraction }.collect {
+            if (it == 0f) tucked = false
+            if (!settling && !tucked) drop.snapTo(it)
+        }
+    }
+    var wasRefreshing by remember { mutableStateOf(isRefreshing) }
+    LaunchedEffect(isRefreshing) {
+        val target = when {
+            !wasRefreshing && isRefreshing && drop.value > 1f -> 1f
+            wasRefreshing && !isRefreshing && drop.value > 0f -> 0f
+            else -> null
+        }
+        wasRefreshing = isRefreshing
+        if (target != null) {
+            settling = true
+            try {
+                drop.animateTo(target, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow))
+            } finally {
+                settling = false
+            }
+        }
+    }
+    val dropPx = with(LocalDensity.current) { REFRESH_DROP.toPx() }
+    val dropNow = remember(dropPx) { { drop.value * dropPx } }
+    val scope = rememberCoroutineScope()
+    val tuck = remember(dropPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y >= 0f || !refreshingNow || settling || drop.value <= 0f) return Offset.Zero
+                val take = minOf(-available.y, drop.value * dropPx)
+                tucked = true
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { drop.snapTo((drop.value - take / dropPx).coerceAtLeast(0f)) }
+                return Offset(0f, -take)
+            }
+        }
     }
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -68,11 +134,39 @@ fun RefreshBox(
         modifier = modifier,
         state = state,
         indicator = {
-            PullToRefreshDefaults.LoadingIndicator(state = state, isRefreshing = isRefreshing, modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, indicatorShift()) }.padding(top = indicatorPadding))
+            // A little above where Material puts it, so it sits halfway between what's above
+            // it and the content dropped under it (#484).
+            PullToRefreshDefaults.LoadingIndicator(
+                state = state,
+                isRefreshing = isRefreshing,
+                modifier = Modifier.align(Alignment.TopCenter).offset {
+                    IntOffset(0, indicatorShift() - (INDICATOR_LIFT.toPx() * state.distanceFraction.coerceAtMost(1f)).roundToInt())
+                }.padding(top = indicatorPadding),
+            )
         },
-        content = content,
-    )
+    ) {
+        // Drawn moved only: nothing recomposes. What should stay put reads [LocalRefreshDrop].
+        CompositionLocalProvider(LocalRefreshDrop provides dropNow) {
+            Box(Modifier.nestedScroll(tuck).graphicsLayer { translationY = dropNow() }, content = content)
+        }
+    }
 }
+
+/**
+ * How far down (px) a [RefreshBox] has its content now. What sits above the list's own
+ * content, as a feed's chips, stays put with [stayOnPull] (#485), as Inbox's do.
+ */
+val LocalRefreshDrop = staticCompositionLocalOf<() -> Float> { { 0f } }
+
+/** Keeps this item where it is while the [RefreshBox] around it brings the rest down (#485). */
+@Composable
+fun Modifier.stayOnPull(): Modifier {
+    val drop = LocalRefreshDrop.current
+    return graphicsLayer { translationY = -drop() }
+}
+
+private val INDICATOR_LIFT = 8.dp
+private val REFRESH_DROP = PullToRefreshDefaults.PositionalThreshold + 8.dp
 
 /**
  * A send button's colours: while [sending] it keeps its accent, the loading shape in the
