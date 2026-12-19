@@ -366,11 +366,16 @@ fun PostListView(
 
     LaunchedEffect(hideReadRequests) {
         if (hideReadRequests == 0) return@LaunchedEffect
+        // The first post card showing below the top padding, as Browse media opens on.
+        val top = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+            (it.contentType as? String)?.startsWith("post_") == true && it.offset + it.size > 0
+        }?.key as? String
         val before = controller.hideRead()
         if (before == null) {
             nav.showSnackbar("No read posts here")
             return@LaunchedEffect
         }
+        controller.afterHideRead = firstLeftFrom(before, app.history.ids.value, top)
         val hidden = before.count { it.id in app.history.ids.value }
         nav.showSnackbar("Hid $hidden read post${if (hidden == 1) "" else "s"}", actionLabel = "Undo") { controller.unhideRead(before) }
     }
@@ -588,7 +593,7 @@ private fun FeedList(
     // (not to a favorite shown there, #311).
     val mainFeed = feedKey.isEmpty() || feedKey == app.settings.value.postsTabKey
     val frontpage = feedKey.isEmpty() || (postsTab && mainFeed)
-    val posts = rememberShownPosts(feedKey, state.posts)
+    val posts = rememberShownPosts(feedKey, state.posts, state.readAtLoad)
     val hidden = state.posts.size - posts.size
 
     // The first cards after the deck are dealt in once each, and only just after the list
@@ -619,9 +624,19 @@ private fun FeedList(
     val latestPosts by rememberUpdatedState(posts)
     // Posts only: the one-time Digest offer under the chips.
     val offer = postsTab && mainFeed && com.bennybar.luli_for_reddit.feature.digest.rememberDigestOffer()
-    val headerCount = (if (header != null) 2 else 1) + (if (offer) 1 else 0) // header + sort bar (+ the offer)
+    // Posts only: Reddit is ending API keys, for an account signed in with one.
+    val apiKeyNotice = postsTab && mainFeed && com.bennybar.luli_for_reddit.feature.home.rememberApiKeyNotice()
+    val headerCount = (if (header != null) 2 else 1) + (if (offer) 1 else 0) + (if (apiKeyNotice) 1 else 0) // header + sort bar (+ the cards)
     // Back from Browse media (#103): the post it was on comes to the top.
     val firstPostRow by rememberUpdatedState(headerCount + if (homeStatus is HomeStatus.Saved || homeStatus is HomeStatus.FellBack) 1 else 0)
+    // After the Hide read posts button (#493): once the list shows without them, to the first
+    // post left below where it was. (Set straight away, the scroll used the old list's rows.)
+    LaunchedEffect(posts) {
+        controller.afterHideRead?.let {
+            controller.afterHideRead = null
+            controller.browsedTo.value = it
+        }
+    }
     LaunchedEffect(controller) {
         controller.browsedTo.filterNotNull().collect { id ->
             controller.browsedTo.value = null
@@ -688,6 +703,7 @@ private fun FeedList(
     ) {
         if (header != null) item(key = "header", contentType = "header") { Box(Modifier.stayOnPull()) { header() } }
         item(key = "sortbar", contentType = "sortbar") { chips() }
+        if (apiKeyNotice) item(key = "api_key_notice", contentType = "api_key_notice") { com.bennybar.luli_for_reddit.feature.home.ApiKeyNoticeCard() }
         if (offer) item(key = "digest_offer", contentType = "digest_offer") { com.bennybar.luli_for_reddit.feature.digest.DigestOfferCard() }
         // Not your live Home: say what this is instead (until the next load works).
         if (homeStatus is HomeStatus.Saved || homeStatus is HomeStatus.FellBack) {
@@ -728,7 +744,7 @@ private fun FeedList(
                     Text(
                         "$hidden ${if (hidden == 1) "post" else "posts"} hidden · Why?",
                         Modifier.padding(top = 4.dp).clip(CircleShape)
-                            .clickable(onClickLabel = "See why posts are hidden") { scope.launch { showHiddenPosts(feedKey, state.posts) } }
+                            .clickable(onClickLabel = "See why posts are hidden") { scope.launch { showHiddenPosts(feedKey, state.posts, state.readAtLoad) } }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 13.sp,
@@ -745,11 +761,12 @@ private fun FeedList(
  * [posts] as the feed list shows them: without posts hidden or dismissed,
  * subreddits hidden from the front page, content filters (Hide NSFW
  * included — unless "Show all hidden content" is on, which lifts it)
- * and, in For You, read posts when auto-hidden. Browse media
+ * and, in For You, read posts when auto-hidden: the ones in
+  * readAtLoad, read before the list loaded them. Browse media
  * (#103) shows the same posts.
  */
 @Composable
-internal fun rememberShownPosts(feedKey: String, posts: List<Post>): List<Post> {
+internal fun rememberShownPosts(feedKey: String, posts: List<Post>, readAtLoad: Set<String>): List<Post> {
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val isFrontpage = feedKey.isEmpty()
     // With the Posts tab on r/all (Settings) the frontpage is a plain page: no For You / Home.
@@ -764,11 +781,12 @@ internal fun rememberShownPosts(feedKey: String, posts: List<Post>): List<Post> 
     val homeFeed = isFrontpage || feedKey == settings.postsTabKey
     val hiddenSubs = if (homeFeed) app.hiddenHomeSubs.ids.collectAsStateWithLifecycle().value else emptySet()
     val filters by app.contentFilters.state.collectAsStateWithLifecycle()
-    // Auto-hide already-read items in the For You feed (live: updates when
-    // history changes). Only watched while the option is on. Not in Reddit
-    // Home: its recommended posts carry Reddit's reason too, and opening one
+    // Auto-hide already-read items in the For You feed. Not live: a post read while
+    // the list is up (Mark read on scroll) stays until the next load, else every post
+    // vanished once scrolled past and you couldn't scroll back up to it (#490). Not in
+    // Reddit Home: its recommended posts carry Reddit's reason too, and opening one
     // made it vanish on return.
-    val seen: Set<String>? = if (settings.autoHideReadForYou && !homeMode) app.history.ids.collectAsStateWithLifecycle().value else null
+    val seen: Set<String>? = if (settings.autoHideReadForYou && !homeMode) readAtLoad else null
     // A subreddit feed still shows that subreddit's own posts.
     val viewing = if (feedKey.isEmpty() || feedKey.startsWith("m::")) null else feedKey
 
@@ -815,7 +833,7 @@ internal class HideRules(
 
     companion object {
         /** The rules as they stand, for [feedKey] (what [rememberShownPosts] watches, read once). */
-        fun now(feedKey: String): HideRules {
+        fun now(feedKey: String, readAtLoad: Set<String>): HideRules {
             val settings = app.settings.value
             val isFrontpage = feedKey.isEmpty()
             val engines = isFrontpage && !settings.postsTabAll
@@ -823,7 +841,7 @@ internal class HideRules(
             val deckMode = engines && (homeMode || settings.forYouFeed)
             val homeFeed = isFrontpage || feedKey == settings.postsTabKey
             return HideRules(
-                seen = if (settings.autoHideReadForYou && !homeMode) app.history.ids.value else null,
+                seen = if (settings.autoHideReadForYou && !homeMode) readAtLoad else null,
                 hiddenIds = app.hiddenPosts.ids.value,
                 dismissedIds = if (isFrontpage && deckMode) app.dismissedPosts.ids.value else emptySet(),
                 hiddenSubs = if (homeFeed) app.hiddenHomeSubs.ids.value else emptySet(),

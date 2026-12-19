@@ -14,6 +14,9 @@ import kotlinx.coroutines.delay
 import androidx.media3.common.C
 import androidx.compose.runtime.mutableLongStateOf
 import com.bennybar.luli_for_reddit.feature.media.SpeedButton
+import com.bennybar.luli_for_reddit.feature.media.RotateButton
+import com.bennybar.luli_for_reddit.feature.media.VideoRotation
+import com.bennybar.luli_for_reddit.feature.media.rememberVideoRotation
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.rounded.Replay
 import android.content.Context
@@ -72,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,6 +121,11 @@ import com.bennybar.luli_for_reddit.feature.media.LocalMediaCovered
 import com.bennybar.luli_for_reddit.feature.media.NsfwBlur
 import com.bennybar.luli_for_reddit.feature.media.ViewerControls
 import com.bennybar.luli_for_reddit.feature.media.ZoomableImage
+import com.bennybar.luli_for_reddit.feature.media.DOUBLE_TAP_ZOOM
+import com.bennybar.luli_for_reddit.feature.media.clampPan
+import com.bennybar.luli_for_reddit.feature.media.videoPinchZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import com.bennybar.luli_for_reddit.feature.media.buildPlayer
 import com.bennybar.luli_for_reddit.feature.media.isExternalVideo
 import com.bennybar.luli_for_reddit.feature.media.mediaItemFor
@@ -201,6 +210,8 @@ private class BrowseFeed(
     val loadingMore: Boolean,
     /** Set on close to the post it ended on; the list scrolls to it. */
     val browsedTo: MutableStateFlow<String?>,
+    /** The feed's posts read before it loaded them, which For You hides (#490). */
+    val readAtLoad: Set<String> = emptySet(),
     val loadMore: () -> Unit,
 )
 
@@ -210,17 +221,17 @@ private fun rememberBrowseFeed(feedKey: String): BrowseFeed {
         // Gone (Android ended the app while it was open): nothing to show.
         val vm = remember { SearchBrowse.vm?.get() } ?: return remember { BrowseFeed(emptyList(), true, false, false, MutableStateFlow(null)) {} }
         val s by vm.state.collectAsStateWithLifecycle()
-        return BrowseFeed(s.posts, !s.loading, !s.postsAfter.isNullOrEmpty(), s.loadingMore, vm.browsedTo, vm::loadMorePosts)
+        return BrowseFeed(s.posts, !s.loading, !s.postsAfter.isNullOrEmpty(), s.loadingMore, vm.browsedTo, loadMore = vm::loadMorePosts)
     }
     if (feedKey.startsWith(PagedBrowse.PREFIX)) {
         val source = remember { PagedBrowse.sources[feedKey]?.get() } ?: return remember { BrowseFeed(emptyList(), true, false, false, MutableStateFlow(null)) {} }
         val s by source.state.collectAsStateWithLifecycle()
-        return BrowseFeed(s.items, !s.loading, s.hasMore, s.loadingMore, source.browsedTo, source::loadMore)
+        return BrowseFeed(s.items, !s.loading, s.hasMore, s.loadingMore, source.browsedTo, loadMore = source::loadMore)
     }
     val controller = rememberFeedController(feedKey)
     val ui by controller.ui.collectAsStateWithLifecycle()
     val state = (ui as? FeedUi.Data)?.state
-    return BrowseFeed(state?.posts ?: emptyList(), state != null, state?.hasMore == true, state?.loadingMore == true, controller.browsedTo, controller::loadMore)
+    return BrowseFeed(state?.posts ?: emptyList(), state != null, state?.hasMore == true, state?.loadingMore == true, controller.browsedTo, state?.readAtLoad ?: emptySet(), controller::loadMore)
 }
 
 /**
@@ -412,7 +423,11 @@ internal fun FeedMediaBrowser(route: MediaViewer.Feed) {
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val feed = rememberBrowseFeed(route.feedKey)
-    val shown = rememberShownPosts(route.feedKey, feed.posts)
+    // Posts marked read here (Mark read on scroll) stay in the list: For You hides only the
+    // ones read before it loaded (#490). Dropping the one showing moved the pager on to the
+    // next, which was marked read and dropped in turn, through all the media; and Back from
+    // a profile or community opened here found its post gone and started at the first.
+    val shown = rememberShownPosts(route.feedKey, feed.posts, feed.readAtLoad)
     val kind = settings.browseMediaKind
     val media = remember(shown, kind) { shown.filter { isBrowsableMedia(it, kind) } }
     val start = remember { mediaStartIndex(shown, route.startId, kind) }
@@ -435,6 +450,7 @@ internal fun FeedMediaBrowser(route: MediaViewer.Feed) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { video.player.pause() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (video.owner != null && !video.paused) video.player.play() }
+    val rotation = rememberVideoRotation()
 
     var overlay by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
@@ -446,6 +462,8 @@ internal fun FeedMediaBrowser(route: MediaViewer.Feed) {
     val lastViewed = remember { mutableStateOf<String?>(null) }
     LaunchedEffect(settled?.id) {
         val p = settled ?: return@LaunchedEffect
+        // A clip turned to landscape (#496) goes back once paged away from.
+        rotation.restore()
         lastViewed.value = p.id
         nav.viewers.browsingPostId = p.id
         app.forYou.learner.viewMedia(p)
@@ -554,7 +572,7 @@ internal fun FeedMediaBrowser(route: MediaViewer.Feed) {
                     NsfwBlur(blurOf(p, settings), Modifier.fillMaxSize(), blurredImageUrl = p.blurredPreviewUrl, revealKey = p.id, label = blurLabel(p, settings)) {
                         when {
                             p.type == PostType.GALLERY -> GalleryPage(p, decodeSize, onTap, onZoom)
-                            isVideoPost(p) -> VideoPage(p, active, video, decodeWidth, autoplayNow(settings), onTap)
+                            isVideoPost(p) -> VideoPage(p, active, video, decodeWidth, autoplayNow(settings), onTap, onZoom)
                             else -> ZoomableImage(p.previewUrl ?: p.url, onTap, onZoom, decodeSize = decodeSize)
                         }
                     }
@@ -597,6 +615,7 @@ internal fun FeedMediaBrowser(route: MediaViewer.Feed) {
                     PostOverlay(
                         current,
                         video.takeIf { isVideoPost(current) },
+                        rotation,
                         Modifier
                             .align(Alignment.BottomCenter)
                             .alpha(overlayAlpha)
@@ -650,27 +669,67 @@ private fun GalleryPage(p: Post, decodeSize: coil3.size.Size, onTap: () -> Unit,
  * a play button starts it.
  */
 @Composable
-private fun VideoPage(p: Post, active: Boolean, video: BrowserVideo, decodeWidth: Int, autoplay: Boolean, onTap: () -> Unit) {
+private fun VideoPage(p: Post, active: Boolean, video: BrowserVideo, decodeWidth: Int, autoplay: Boolean, onTap: () -> Unit, onZoom: (Boolean) -> Unit) {
     // Under an NSFW / spoiler cover it waits for the reveal.
     val covered = LocalMediaCovered.current
     var started by remember { mutableStateOf(false) }
     val play = active && !covered && (autoplay || started)
     if (play) LaunchedEffect(p.id) { video.play(p) }
     val mine = video.owner == p.id
-    Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onTap), contentAlignment = Alignment.Center) {
-        AsyncImage(
-            model = rememberSizedRequest(p.previewUrl, decodeWidth),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (mine) {
-            AndroidView(
-                factory = { ctx -> TextureView(ctx).also(video.player::setVideoTextureView) },
-                onRelease = video.player::clearVideoTextureView,
-                modifier = (if (video.aspect > 0f) Modifier.aspectRatio(video.aspect) else Modifier.fillMaxSize())
-                    .graphicsLayer { alpha = if (video.firstFrame) 1f else 0f },
+    // Pinch and double tap zoom, one finger pans while zoomed, as in the full-screen viewer
+    // (#494); zoomed, the pager stops paging. Back to whole when paged away.
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(active) { if (!active) { zoom = 1f; pan = Offset.Zero } }
+    val zoomChanged by rememberUpdatedState(onZoom)
+    LaunchedEffect(zoom > 1f) { zoomChanged(zoom > 1f) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = { at ->
+                        if (zoom > 1f) {
+                            zoom = 1f
+                            pan = Offset.Zero
+                        } else {
+                            zoom = DOUBLE_TAP_ZOOM
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            pan = clampPan((center - at) * (zoom - 1f), zoom, size.width.toFloat(), size.height.toFloat())
+                        }
+                    },
+                )
+            }
+            .videoPinchZoom({ zoom }, { pan }) { z, o ->
+                zoom = z
+                pan = o
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = zoom
+                scaleY = zoom
+                translationX = pan.x
+                translationY = pan.y
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = rememberSizedRequest(p.previewUrl, decodeWidth),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
             )
+            if (mine) {
+                AndroidView(
+                    factory = { ctx -> TextureView(ctx).also(video.player::setVideoTextureView) },
+                    onRelease = video.player::clearVideoTextureView,
+                    modifier = (if (video.aspect > 0f) Modifier.aspectRatio(video.aspect) else Modifier.fillMaxSize())
+                        .graphicsLayer { alpha = if (video.firstFrame) 1f else 0f },
+                )
+            }
         }
         when {
             // Stopped at the end (Loop videos off, #156): play it again.
@@ -708,7 +767,7 @@ private fun VideoPage(p: Post, active: Boolean, video: BrowserVideo, decodeWidth
  * overlay shows: tap or drag it to jump. Not until the clip knows its length.
  */
 @Composable
-private fun BrowserSeekBar(video: BrowserVideo) {
+private fun BrowserSeekBar(video: BrowserVideo, rotation: VideoRotation) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var buffered by remember { mutableLongStateOf(0L) }
@@ -752,12 +811,13 @@ private fun BrowserSeekBar(video: BrowserVideo) {
                 if (video.muted) "Unmute" else "Mute",
             )
         }
+        RotateButton(rotation)
     }
 }
 
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PostOverlay(p: Post, video: BrowserVideo?, modifier: Modifier) {
+private fun PostOverlay(p: Post, video: BrowserVideo?, rotation: VideoRotation, modifier: Modifier) {
     val nav = LocalNavigator.current
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val actions = remember(p, nav) { PostActions(p, nav) }
@@ -809,7 +869,7 @@ private fun PostOverlay(p: Post, video: BrowserVideo?, modifier: Modifier) {
         )
         p.linkFlair?.takeIf { settings.postFlairs }?.let { CalmFlair(it, Modifier.padding(top = 6.dp), from = p) }
         Spacer(Modifier.height(8.dp))
-        if (video != null && video.owner == p.id) BrowserSeekBar(video)
+        if (video != null && video.owner == p.id) BrowserSeekBar(video, rotation)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             VotePill(score, likes, onUp = { actions.vote(1) }, onDown = { actions.vote(-1) })
             Row(

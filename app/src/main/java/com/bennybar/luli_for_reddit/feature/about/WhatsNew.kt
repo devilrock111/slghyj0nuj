@@ -55,6 +55,48 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.193", "Dec 18, 2026",
+        listOf(
+            "Faster feeds with the website sign-in: once Reddit turns down a feed's old format, Ilay asks for it the way Reddit's own app does straight away, instead of first making a request Reddit always refuses for every page",
+        ),
+    ),
+    Release(
+        "2.0.192", "Dec 18, 2026",
+        listOf(
+            "Videos have a rotate button, in the viewer and in Browse media: watch in landscape even with your phone's rotation locked. Closing the video turns the app back to portrait (#496)",
+        ),
+    ),
+    Release(
+        "2.0.191", "Dec 18, 2026",
+        listOf(
+            "Reddit is ending sign-ins with your own API key (from January 12, 2027, fully in March). If you use one, a notice on Home lets you switch to the website sign-in in one tap, keeping your settings, history and drafts",
+            "New sign-ins use the website sign-in only, since Reddit no longer issues API keys",
+            "Browsing without an account will stop working when Reddit ends API keys: Ilay now asks you to sign in instead of showing empty feeds",
+        ),
+    ),
+    Release(
+        "2.0.190", "Dec 17, 2026",
+        listOf(
+            "Read posts no longer vanish as you scroll: with hiding read posts on, they leave the feed when it next loads, so you can scroll back up (#490)",
+            "Back from a profile or community opened in Browse media returns to the post you left (#490)",
+            "Hide read posts (floating button) now jumps to the first post you haven't seen, and the button is in custom feeds too (#493)",
+            "Videos zoom in Browse media, with a pinch or a double tap (#494)",
+        ),
+    ),
+    Release(
+        "2.0.189", "Dec 17, 2026",
+        listOf(
+            "Feeds with Hide read posts on open up to 4 times faster when you've read their newest posts: looking further down for unread ones no longer counts as Reddit being too slow, which started the load over twice (#492)",
+        ),
+    ),
+    Release(
+        "2.0.188", "Dec 17, 2026",
+        listOf(
+            "Browse media in For You and Blend no longer races through all the media by itself when Mark read on scroll and hiding read posts are both on (#490)",
+            "History: hold down a row to start selecting, as well as tapping its picture (#491)",
+        ),
+    ),
+    Release(
         "2.0.187", "Dec 16, 2026",
         listOf(
             "Pull to refresh: on feeds only the posts come down, and the chips stay put, as in Inbox (#485)",

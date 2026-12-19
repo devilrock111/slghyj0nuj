@@ -18,7 +18,10 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.bennybar.luli_for_reddit.ui.Loading
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
@@ -52,11 +55,14 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -78,6 +84,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
@@ -191,7 +198,7 @@ internal fun videoTime(ms: Long): String {
 
 /** Full-screen video player, with sound unless Settings → Open videos muted. */
 private const val MAX_VIDEO_ZOOM = 5f
-private const val DOUBLE_TAP_ZOOM = 2.5f
+internal const val DOUBLE_TAP_ZOOM = 2.5f
 
 /** Keeps a zoomed video covering the screen: it pans at most to its edges. */
 internal fun clampPan(pan: Offset, zoom: Float, width: Float, height: Float): Offset {
@@ -201,6 +208,26 @@ internal fun clampPan(pan: Offset, zoom: Float, width: Float, height: Float): Of
 }
 
 /**
+ * Pinch zooms a video ([zoom], 1 to 5×) and one finger pans it ([pan]) once zoomed in:
+ * the full-screen viewer's, and Browse media's (#494).
+ */
+internal fun Modifier.videoPinchZoom(zoom: () -> Float, pan: () -> Offset, onChange: (zoom: Float, pan: Offset) -> Unit): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            do {
+                val event = awaitPointerEvent()
+                // One finger only pans once zoomed in, so it doesn't take over other drags.
+                if (event.changes.size > 1 || zoom() > 1f) {
+                    val z = (zoom() * event.calculateZoom()).coerceIn(1f, MAX_VIDEO_ZOOM)
+                    onChange(z, if (z <= 1f) Offset.Zero else clampPan(pan() + event.calculatePan(), z, size.width.toFloat(), size.height.toFloat()))
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+
+/**
  * [progress] and [growth]: a clip opened from its spot in a card or the post grows out of it
  * and back (#326), as a picture does (#319), its still standing in until it plays.
  */
@@ -208,6 +235,7 @@ internal fun clampPan(pan: Offset, zoom: Float, width: Float, height: Float): Of
 internal fun VideoViewer(route: MediaViewer.Video, progress: () -> Float = { 1f }, growth: Growth? = null) {
     ImmersiveMode()
     val context = LocalContext.current
+    val rotation = rememberVideoRotation()
     val player = remember {
         buildPlayer(context, audioFocus = true).apply {
             // Settings › Loop videos (#156); a GIF always loops.
@@ -415,20 +443,9 @@ internal fun VideoViewer(route: MediaViewer.Video, progress: () -> Float = { 1f 
                             },
                         )
                     }
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            do {
-                                val event = awaitPointerEvent()
-                                // One finger only pans once zoomed in, so it doesn't take over other drags.
-                                if (event.changes.size > 1 || zoom > 1f) {
-                                    zoom = (zoom * event.calculateZoom()).coerceIn(1f, MAX_VIDEO_ZOOM)
-                                    pan = if (zoom <= 1f) Offset.Zero
-                                    else clampPan(pan + event.calculatePan(), zoom, size.width.toFloat(), size.height.toFloat())
-                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
+                    .videoPinchZoom({ zoom }, { pan }) { z, p ->
+                        zoom = z
+                        pan = p
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -532,6 +549,7 @@ internal fun VideoViewer(route: MediaViewer.Video, progress: () -> Float = { 1f 
                             tint = Color.White,
                         )
                     }
+                    RotateButton(rotation) { hideTick++ }
                 }
             }
         }
@@ -548,6 +566,59 @@ internal fun VideoViewer(route: MediaViewer.Video, progress: () -> Float = { 1f 
             )
         }
         EdgeBack()
+    }
+}
+
+/**
+ * What the rotate button (#496) asks the activity for: landscape from portrait, so a wide
+ * clip fills the screen with the phone's auto-rotate off; portrait from landscape, also
+ * when auto-rotate turned it, so the button always does something.
+ */
+internal fun rotatedOrientation(landscapeNow: Boolean): Int =
+    if (landscapeNow) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
+/**
+ * The orientation the rotate button (#496) turns the activity to. Leaving the viewer (or
+ * Browse media's clip, [restore]) gives back the one it had, so the rest of the app never
+ * stays stuck in landscape.
+ */
+internal class VideoRotation(private val activity: Activity?) {
+    private val original = activity?.requestedOrientation
+
+    fun toggle(landscapeNow: Boolean) {
+        activity?.requestedOrientation = rotatedOrientation(landscapeNow)
+    }
+
+    fun restore() {
+        if (activity != null && original != null && activity.requestedOrientation != original) activity.requestedOrientation = original
+    }
+}
+
+@Composable
+internal fun rememberVideoRotation(): VideoRotation {
+    val context = LocalContext.current
+    val rotation = remember { VideoRotation(context.findActivity()) }
+    DisposableEffect(rotation) { onDispose { rotation.restore() } }
+    return rotation
+}
+
+/** Turns the clip to landscape and back (#496): the viewer's and Browse media's controls. */
+@Composable
+internal fun RotateButton(rotation: VideoRotation, onTap: () -> Unit = {}) {
+    // The activity handles rotation itself, so this recomposes in place: the player and its
+    // position carry on.
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    IconButton(
+        onClick = {
+            rotation.toggle(landscape)
+            onTap()
+        },
+        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+    ) {
+        Icon(
+            if (landscape) Icons.Rounded.StayCurrentPortrait else Icons.Rounded.ScreenRotation,
+            if (landscape) "Back to portrait" else "Rotate",
+        )
     }
 }
 
