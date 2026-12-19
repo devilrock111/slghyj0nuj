@@ -1242,6 +1242,8 @@ fun SettingsList(
             Icons.Rounded.Repeat, s.loopVideos, ctrl::setLoopVideos,
         )
         switch("Blur NSFW media", "Tap to reveal blurred images", Icons.Rounded.BlurOn, s.blurNsfw, ctrl::setBlurNsfw)
+        switch("Mini card: tap any image or video to open fullscreen", "When on, tapping any image or video in Mini cards — including NSFW — opens it fullscreen directly instead of the post", Icons.Outlined.Visibility, s.miniThumbDirectFullscreen, ctrl::setMiniThumbDirectFullscreen)
+        switch("Show all hidden content", "Show NSFW and spoiler media, spoiler text and NSFW posts in feeds without tapping to reveal or unhiding them", Icons.Outlined.Visibility, s.forceShowHidden, ctrl::setForceShowHidden)
         switch(
             "Data-saver thumbnails", "Load smaller preview images in feeds (faster, less data)",
             Icons.Outlined.Image, s.midResThumbnails, ctrl::setMidResThumbnails,

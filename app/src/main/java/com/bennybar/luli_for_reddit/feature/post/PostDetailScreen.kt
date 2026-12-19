@@ -1803,7 +1803,7 @@ private fun PostMedia(p: Post, nav: AppNavigator, radius: androidx.compose.ui.un
     val shape = RoundedCornerShape(corner(radius)) // Settings › Corner roundness (#283)
     val cs = MaterialTheme.colorScheme
     val blurNsfw by app.settings.state.collectAsState()
-    val blur = (p.over18 && blurNsfw.blurNsfw) || p.spoiler
+    val blur = !blurNsfw.forceShowHidden && ((p.over18 && blurNsfw.blurNsfw) || p.spoiler)
     val label = if (p.over18) "NSFW" else "Spoiler"
     // The picture the card this page opened from showed, already in memory: shown until this
     // one's own is in, instead of a blank. A Reddit Home card's photo is the page's copy, at
@@ -2100,7 +2100,7 @@ private fun CommentTile(
                     // heavier to build while scrolling through hundreds of
                     // comments (and swallows taps for tap-to-collapse).
                     // "Copy text" is in the ⋯ menu.
-                    ScaledText(TextKind.COMMENT) { BodyWithMedia(comment.body, comment.media, nav, maxMedia = 3) }
+                    ScaledText(TextKind.COMMENT) { BodyWithMedia(comment.body, comment.media, nav, maxMedia = 3, revealSpoilers = settings.forceShowHidden) }
                 }
                 if (!buttonsOnTap) {
                     CommentActionsRow(comment, isOwn, actions)
@@ -2736,7 +2736,7 @@ private fun CalmCommentRow(
                     .padding(top = 4.dp)
                     .then(commentBodyTap(tapToCollapse, buttonsOnTap, revealOnLongPress, toggle, reveal)),
             ) {
-                ScaledText(TextKind.COMMENT) { BodyWithMedia(comment.body, comment.media, nav, maxMedia = 3) }
+                ScaledText(TextKind.COMMENT) { BodyWithMedia(comment.body, comment.media, nav, maxMedia = 3, revealSpoilers = settings.forceShowHidden) }
             }
             // ↑ score ↓ · Reply · Collapse · ⋯ — small, 32dp targets. Deep in a thread the row
             // is narrow: the words go, the icons stay, so ⋯ (Edit, Delete…) isn't pushed off
@@ -2877,10 +2877,11 @@ private fun ContestNotice() {
 private fun PostBody(p: Post) {
     if (p.selftext.isEmpty()) return
     // A spoiler's text stays covered until tapped (#204), as on reddit.com.
+    val settings by app.settings.state.collectAsState()
     var shown by rememberSaveable(p.id) { mutableStateOf(!p.spoiler) }
-    if (!shown) return com.bennybar.luli_for_reddit.feature.feed.SpoilerTextCover { shown = true }
+    if (!shown && !settings.forceShowHidden) return com.bennybar.luli_for_reddit.feature.feed.SpoilerTextCover { shown = true }
     ScaledText(TextKind.POST_TEXT) {
-        BodyWithMedia(p.selftext, p.bodyMedia, LocalNavigator.current, maxMedia = 10, selectable = true, onQuote = LocalQuoteToPost.current)
+        BodyWithMedia(p.selftext, p.bodyMedia, LocalNavigator.current, maxMedia = 10, selectable = true, revealSpoilers = settings.forceShowHidden, onQuote = LocalQuoteToPost.current)
     }
 }
 
@@ -3139,12 +3140,13 @@ private fun BodyWithMedia(
     nav: AppNavigator,
     maxMedia: Int,
     selectable: Boolean = false,
+    revealSpoilers: Boolean = false,
     onQuote: ((String) -> Unit)? = null,
 ) {
     val segments = remember(body, media) { bodySegments(body, media, maxMedia) }
     for (seg in segments) {
         when (seg) {
-            is BodySegment.Text -> RedditMarkdown(seg.markdown, selectable = selectable, onQuote = onQuote)
+            is BodySegment.Text -> RedditMarkdown(seg.markdown, selectable = selectable, revealSpoilers = revealSpoilers, onQuote = onQuote)
             is BodySegment.Media -> CommentMedia("", listOf(seg.uri), nav, max = 1)
         }
     }

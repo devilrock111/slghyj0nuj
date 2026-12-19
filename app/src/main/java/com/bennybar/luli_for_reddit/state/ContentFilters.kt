@@ -52,16 +52,20 @@ data class ContentFilters(
     /**
      * Whether [p] is hidden. A filtered subreddit still shows on its own page
      * ([viewingSubreddit]) — the filter keeps it out of everything else.
+     * [showNsfw] (Settings › Show all hidden content) lifts only the
+     * Hide-NSFW part: NSFW posts show instead of being filtered out.
      */
-    fun hides(p: Post, viewingSubreddit: String? = null): Boolean = rule(p, viewingSubreddit) != null
+    fun hides(p: Post, viewingSubreddit: String? = null, showNsfw: Boolean = false): Boolean =
+        rule(p, viewingSubreddit, showNsfw) != null
 
     /**
      * The filter that hides [p], as (type, value): ("nsfw", ""), ("subreddit", name),
      * ("keyword", word), ("domain", d) or ("flair", f); null if none does. Named for
-     * "N posts hidden" (#419), which says which filter hid what.
+     * "N posts hidden" (#419), which says which filter hid what. [showNsfw]
+     * (Settings › Show all hidden content) lifts only the Hide-NSFW part.
      */
-    fun rule(p: Post, viewingSubreddit: String? = null): Pair<String, String>? {
-        if (hideNsfw && p.over18) return "nsfw" to ""
+    fun rule(p: Post, viewingSubreddit: String? = null, showNsfw: Boolean = false): Pair<String, String>? {
+        if (hideNsfw && !showNsfw && p.over18) return "nsfw" to ""
         // A blocked user's posts, as Reddit leaves them out (#453).
         if (blocked.isNotEmpty() && p.author.lowercase() in blocked) return "blocked" to p.author.lowercase()
         val sub = p.subreddit.lowercase()

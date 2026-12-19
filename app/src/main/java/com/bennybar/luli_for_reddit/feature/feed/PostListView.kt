@@ -760,9 +760,10 @@ private fun FeedList(
 /**
  * [posts] as the feed list shows them: without posts hidden or dismissed,
  * subreddits hidden from the front page, content filters (Hide NSFW
- * included) and, in For You, read posts when auto-hidden: the ones in
- * [readAtLoad], read before the list loaded them (#490). Browse media (#103)
- * shows the same posts.
+ * included — unless "Show all hidden content" is on, which lifts it)
+ * and, in For You, read posts when auto-hidden: the ones in
+  * readAtLoad, read before the list loaded them. Browse media
+ * (#103) shows the same posts.
  */
 @Composable
 internal fun rememberShownPosts(feedKey: String, posts: List<Post>, readAtLoad: Set<String>): List<Post> {
@@ -789,8 +790,10 @@ internal fun rememberShownPosts(feedKey: String, posts: List<Post>, readAtLoad: 
     // A subreddit feed still shows that subreddit's own posts.
     val viewing = if (feedKey.isEmpty() || feedKey.startsWith("m::")) null else feedKey
 
-    return remember(posts, seen, hiddenIds, dismissedIds, hiddenSubs, filters, viewing) {
-        val rules = HideRules(seen, hiddenIds, dismissedIds, hiddenSubs, filters, viewing)
+    // "Show all hidden content" lifts the Hide-NSFW part, so NSFW posts
+    // show in the feed instead of being filtered out.
+    return remember(posts, seen, hiddenIds, dismissedIds, hiddenSubs, filters, settings.forceShowHidden, viewing) {
+        val rules = HideRules(seen, hiddenIds, dismissedIds, hiddenSubs, filters, viewing, showNsfw = settings.forceShowHidden)
         // A page boundary can repeat a post that moved up meanwhile; the list
         // needs unique keys.
         posts.filter { rules.why(it) == null }.distinctBy { it.id }
@@ -813,6 +816,8 @@ internal class HideRules(
     private val hiddenSubs: Set<String>,
     private val filters: com.bennybar.luli_for_reddit.state.ContentFilters,
     private val viewing: String?,
+    // Settings › Show all hidden content: lifts only the Hide-NSFW filter.
+    private val showNsfw: Boolean = false,
 ) {
     fun why(p: Post): HiddenWhy? = when {
         // For You's read posts, when auto-hidden.
@@ -823,7 +828,7 @@ internal class HideRules(
         p.subreddit.lowercase() in hiddenSubs -> HiddenWhy.HiddenSub(p.subreddit.lowercase())
         // User content filters (keywords / domains / flairs / subreddits).
         filters.isEmpty -> null
-        else -> filters.rule(p, viewingSubreddit = viewing)?.let { (t, v) -> HiddenWhy.Filter(t, v) }
+        else -> filters.rule(p, viewingSubreddit = viewing, showNsfw = showNsfw)?.let { (t, v) -> HiddenWhy.Filter(t, v) }
     }
 
     companion object {
@@ -842,6 +847,7 @@ internal class HideRules(
                 hiddenSubs = if (homeFeed) app.hiddenHomeSubs.ids.value else emptySet(),
                 filters = app.contentFilters.value,
                 viewing = if (feedKey.isEmpty() || feedKey.startsWith("m::")) null else feedKey,
+                showNsfw = settings.forceShowHidden,
             )
         }
     }

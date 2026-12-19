@@ -293,6 +293,8 @@ data class Settings(
     val darkPaletteStyle: PaletteStyle = PaletteStyle.TONAL_SPOT,
     val darkSeedColor: Long = DEFAULT_SEED, // ARGB
     val blurNsfw: Boolean = true,
+    val miniThumbDirectFullscreen: Boolean = false,
+    val forceShowHidden: Boolean = false,
     val defaultSort: PostSort = PostSort.BEST,
     val subredditSorts: Map<String, SubredditSort> = emptyMap(), // by lowercase name; overrides defaultSort there
     val defaultCommentSort: String = "confidence", // reddit comment sort id
