@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.bennybar.luli_for_reddit.app
+import com.bennybar.luli_for_reddit.auth.AuthException
 import com.bennybar.luli_for_reddit.core.RedditConstants
+import com.bennybar.luli_for_reddit.core.net.clearWebSessionCookies
 import com.bennybar.luli_for_reddit.nav.LocalNavigator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -57,15 +59,16 @@ import kotlin.coroutines.resume
 fun WebLoginScreen(clearFirst: Boolean = false) {
     val nav = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    var ready by remember { mutableStateOf(!clearFirst) }
+    var ready by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
     // Bumped when the page's renderer dies: a new WebView reloads the sign-in page.
     var page by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        if (!clearFirst) return@LaunchedEffect
-        suspendCancellableCoroutine { cont -> CookieManager.getInstance().removeAllCookies { cont.resume(Unit) } }
+        val cookies = CookieManager.getInstance()
+        if (clearFirst) suspendCancellableCoroutine { cont -> cookies.removeAllCookies { cont.resume(Unit) } }
+        suspendCancellableCoroutine { cont -> cookies.setCookie(RedditConstants.WEB_API_BASE, RedditConstants.WEB_COOKIE_CONSENT) { cont.resume(Unit) } }
         ready = true
     }
 
@@ -88,7 +91,19 @@ fun WebLoginScreen(clearFirst: Boolean = false) {
             } catch (e: Exception) {
                 val msg = (e.message ?: e.toString()).removePrefix("Exception: ")
                 nav.showSnackbar(if (clearFirst) "Could not add account: $msg" else msg)
-                nav.pop()
+                // Only when Reddit answered that these cookies aren't signed in: a timeout
+                // after signing in mustn't throw a good session away.
+                if (clearFirst || e !is AuthException || !msg.startsWith("Reddit login didn't complete")) nav.pop() else {
+                    // The jar's session is what failed (signed out elsewhere, say), and the
+                    // sign-in page would find it again at once: a clean page to sign in on.
+                    clearWebSessionCookies()
+                    suspendCancellableCoroutine { cont ->
+                        CookieManager.getInstance().setCookie(RedditConstants.WEB_API_BASE, RedditConstants.WEB_COOKIE_CONSENT) { cont.resume(Unit) }
+                    }
+                    signingIn = false
+                    done = false
+                    page++
+                }
             }
         }
     }
@@ -96,7 +111,8 @@ fun WebLoginScreen(clearFirst: Boolean = false) {
     // The session cookie can appear without a page load finishing (XHR login).
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
-        while (!done) {
+        // (Not "while (!done)": a failed sign-in starts over on this screen.)
+        while (true) {
             check()
             delay(700)
         }

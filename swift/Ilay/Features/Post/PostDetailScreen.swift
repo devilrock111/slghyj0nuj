@@ -24,6 +24,9 @@ struct PostDetailScreen: View {
     @State private var currentMatchId: String?
     // A reply just posted: once it's in the list, scroll to it and highlight it for a moment.
     @State private var revealId: String?
+    // A link to one comment (#520): its thread opens on the post, often a long way above it,
+    // so it goes to the comment once it's in, as `revealId` does. Once per opening.
+    @State private var focusShown = false
     // Your own post's sub's post flairs: "Edit flair" only shows where there are some (#88).
     @State private var ownPostFlairs: [Flair] = []
     // Where you left this thread (#179): it reopens there once the comments are in. Once a
@@ -78,6 +81,15 @@ struct PostDetailScreen: View {
     private var ui: ThreadUiState { vm.ui }
     private var thread: PostThread? { vm.shown }
     private var flat: [Comment] { thread?.flat ?? [] }
+    /// Every comment as shown, collapsed threads' too (search, Summarize and Ask go through
+    /// them all); not hidden users'.
+    private var allComments: [Comment] {
+        guard let thread else { return [] }
+        return thread.with {
+            $0.collapsed = []
+            $0.flat = CommentTree.flatten(thread.comments, [])
+        }.withoutHiddenUsers(app.contentFilters.value).0.flat
+    }
     private var username: String { app.session.username }
     private var aiKey: String? { app.post.aiKey?.nilIfEmpty }
 
@@ -125,11 +137,20 @@ struct PostDetailScreen: View {
             }
             .onChange(of: flat.count, initial: true) { _, _ in resumePosition() }
             .onChange(of: ui.fullPagePending) { _, _ in resumePosition() }
-            .onChange(of: vm.revision) { _, _ in syncActions() }
+            .onChange(of: vm.revision) { _, _ in
+                syncActions()
+                // More comments came in (or one was edited) under a search: its matches again.
+                if !query.isBlank { runSearch(query, keepPlace: true) }
+            }
             // Hidden or blocked users changed (#453); Reddit's blocked list, once a run.
             .onChange(of: app.contentFilters.value) { _, _ in vm.refilter() }
             .task { await app.contentFilters.syncBlocked() }
             .onChange(of: revealId) { _, id in if let id { reveal(id) } }
+            .onChange(of: flat.count, initial: true) { _, _ in
+                guard let focusCommentId, !focusShown, flat.contains(where: { $0.fullname == "t1_\(focusCommentId)" }) else { return }
+                focusShown = true
+                revealId = "t1_\(focusCommentId)"
+            }
             .task(id: thread.flatMap { !username.isEmpty && $0.post.author == username ? $0.post.subreddit : nil }) {
                 if let post = thread?.post, !username.isEmpty, post.author == username {
                     ownPostFlairs = await app.repository.getLinkFlairs(post.subreddit)
@@ -148,7 +169,7 @@ struct PostDetailScreen: View {
             summarizeOnOpen = nil
             Task {
                 await app.post.refreshAiKey()
-                showSummarySheet(thread.post, thread.flat)
+                showSummarySheet(thread.post, allComments)
             }
         }
     }
@@ -181,8 +202,13 @@ struct PostDetailScreen: View {
                             onMine: { jumpNext { $0.author == username } },
                             onPrevMine: { jumpNext(backwards: true) { $0.author == username } },
                             onComment: { actions.replyToPost() },
-                            onSummarize: { showSummarySheet(fabPost, flat) },
-                            onAsk: { showAskSheet(fabPost, flat) { revealId = $0 } },
+                            onSummarize: { showSummarySheet(fabPost, allComments) },
+                            onAsk: {
+                                showAskSheet(fabPost, allComments) {
+                                    vm.expandTo($0) // a cited comment may be inside a collapsed thread
+                                    revealId = $0
+                                }
+                            },
                             onNext: { jumpNext { $0.depth == 0 } },
                             onPrev: prevTopLevel
                         )
@@ -305,7 +331,12 @@ struct PostDetailScreen: View {
         return PostHeaderThread(
             sort: vm.currentSort, onSort: { [vm] in vm.changeSort($0) },
             own: own, ownVersion: ownPostFlairs.count,
-            ownItems: own ? AnyView(ownPostItems(thread.post)) : AnyView(EmptyView())
+            ownItems: own ? AnyView(ownPostItems(thread.post)) : AnyView(EmptyView()),
+            // Quote (#337): reply to the post with the selection quoted.
+            onQuote: { [actions] text in
+                let q = quoteForReply(text)
+                if !q.isEmpty { actions.replyToPost(quote: q) }
+            }
         )
     }
 
@@ -315,7 +346,8 @@ struct PostDetailScreen: View {
         if post.isSelf || !post.selftext.trimmed.isEmpty {
             Button {
                 Task {
-                    if let text = await showEditSheet(post.fullname, initialText: post.selftext) { vm.applyEdit(post.fullname, text) }
+                    // The post's own text: `post` may be showing a translation, which Save would post over it.
+                    if let text = await showEditSheet(post.fullname, initialText: vm.originalText(post.fullname) ?? post.selftext) { vm.applyEdit(post.fullname, text) }
                 }
             } label: {
                 Label("Edit", systemImage: "pencil")
@@ -393,30 +425,44 @@ struct PostDetailScreen: View {
 
     private func isNew(_ c: Comment) -> Bool { isNewComment(c, since: dwell.since, me: username) }
 
-    private func scrollToMatch() {
+    /// `expand`: stepping to a match opens its collapsed thread; typing doesn't (each letter would open another).
+    private func scrollToMatch(expand: Bool) {
         if matchIds.isEmpty { return }
-        currentMatchId = matchIds[matchPos]
-        // Resolve against the list as it is now; a match hidden inside a
-        // collapsed thread has no row to scroll to.
-        if let id = currentMatchId, flat.contains(where: { $0.fullname == id }) {
+        let id = matchIds[matchPos]
+        currentMatchId = id
+        if flat.contains(where: { $0.fullname == id }) {
             // After the list has taken the highlight.
             Task { handle.scroll(to: id, fraction: 0.12) }
+        } else if expand {
+            // Inside a collapsed thread: opened, and gone to once its row is in the list.
+            vm.expandTo(id)
+            revealId = id
         }
     }
 
-    private func runSearch(_ raw: String) {
+    /// `keepPlace`: the thread changed under a search: the match you're on stays, and nothing scrolls.
+    private func runSearch(_ raw: String, keepPlace: Bool = false) {
         let q = raw.trimmed.lowercased()
-        let m = q.isEmpty ? [] : flat.filter { !$0.isMore && $0.body.lowercased().contains(q) }.map(\.fullname)
+        let m = q.isEmpty ? [] : allComments.filter { !$0.isMore && $0.body.lowercased().contains(q) }.map(\.fullname)
+        if keepPlace {
+            // Only when they changed: this runs on every change of the thread.
+            if m == matchIds { return }
+            matchIds = m
+            matchPos = currentMatchId.flatMap(m.firstIndex(of:)) ?? 0
+            if matchPos >= m.count || m[matchPos] != currentMatchId { currentMatchId = m.first }
+            return
+        }
         matchIds = m
         matchPos = 0
         currentMatchId = m.first
-        if !m.isEmpty { scrollToMatch() }
+        if !m.isEmpty { scrollToMatch(expand: false) }
     }
 
     private func stepMatch(_ delta: Int) {
         if matchIds.isEmpty { return }
-        matchPos = (matchPos + delta + matchIds.count) % matchIds.count
-        scrollToMatch()
+        // The match typing stopped on is inside a collapsed thread, never shown: this step opens it.
+        if flat.contains(where: { $0.fullname == matchIds[matchPos] }) { matchPos = (matchPos + delta + matchIds.count) % matchIds.count }
+        scrollToMatch(expand: true)
     }
 
     /// Scrolls to the next comment below the current top that passes [match],

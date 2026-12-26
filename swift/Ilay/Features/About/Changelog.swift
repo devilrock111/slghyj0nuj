@@ -12,8 +12,60 @@ struct Release: Identifiable {
 /// 2.0 (the native app, with Reddit Home). Add the new release at the top
 /// with every release.
 let CHANGELOG = [
+    Release(version: "2.0.203", date: "Dec 25, 2026", highlights: [
+        "\"Look further back\" looks twice as far with each tap (1,000, 2,000, then 4,000 posts), and shows how many posts it has looked through (#492)",
+        "Usernames on comments are bolder in the Calm style (#524)",
+    ]),
+    Release(version: "2.0.202", date: "Dec 25, 2026", highlights: [
+        "A big round of fixes from a full review of the app, and features that were only on Android",
+        "New: Browse media gets an images / videos filter, a seek bar with speed, mute and rotate, pinch to zoom on clips, and reaches the media above where you started",
+        "New: more floating buttons to choose from (Scroll to top, Refresh, Hide read posts, Browse media), and Side bar entries to reorder or hide the side bar's rows",
+        "New: Reply and Mark as read on inbox notifications",
+        "New: long-press a link to copy, share or open it; long-press the post's text to quote it in a reply",
+        "New: videos in comments play in place, a Translate swipe for comments, Download in a post's menu, a rotate button in the video viewer, and a custom accent colour",
+        "New post: picking a community no longer overwrites that community's saved draft; it asks which to keep. A post still sending never goes out as another account",
+        "Signing out also signs you out of Reddit's website inside Ilay; instant notifications follow the Inbox notifications switch",
+        "Feeds: a failed refresh keeps the list and says why, the spinner at the end no longer sticks, and r/all explains that Reddit retired it",
+        "Posts open faster with the website sign-in (the thread was being fetched twice)",
+        "A blocked user can be unblocked from their profile",
+        "\"Clear all data\" is now \"Sign out and delete keys\", which is what it does",
+    ]),
+    Release(version: "2.0.201", date: "Dec 25, 2026", highlights: [
+        "A link to a comment opens on that comment, highlighted for a moment, instead of at the top of the post (#520)",
+        "With the website sign-in, a comment you post shows your flair in that community straight away (#521)",
+        "In long threads, every commenter's profile picture loads, not only the first 200 (#519)",
+    ]),
+    Release(version: "2.0.200", date: "Dec 24, 2026", highlights: [
+        "A hidden spoiler covers its emojis too, and spoilers are drawn as rounded boxes (#517)",
+    ]),
+    Release(version: "2.0.199", date: "Dec 24, 2026", highlights: [
+        "With Hide read posts, a feed where everything new is already read stops after 500 posts and offers \"Look further back\", instead of going through every post for over a minute (#492)",
+        "Ilay remembers your last 20,000 read posts instead of 5,000, so posts you read a while ago no longer come back with Hide read posts (#516)",
+        "A community you open after a few hours shows the loading view, not the posts from your last visit (#512)",
+        "Vote arrows stretch a little toward their direction when you vote (#515)",
+    ]),
+    Release(version: "2.0.198", date: "Dec 22, 2026", highlights: [
+        "With the website sign-in, changing your flair in a community, or your post's flair, works again instead of failing with an error (#510)",
+    ]),
+    Release(version: "2.0.197", date: "Dec 21, 2026", highlights: [
+        "The chips under the top bar finish whichever way is nearer when you stop scrolling, so a small scroll no longer hides or shows them all at once (#504)",
+        "Polls show their options in search results (#505)",
+    ]),
+    Release(version: "2.0.195", date: "Dec 20, 2026", highlights: [
+        "With the website sign-in, commenters' profile pictures load like with an API key: quickly, all the way down long threads and in replies you expand later; post cards and Inbox get posters' and senders' pictures too (#501)",
+    ]),
+    Release(version: "2.0.194", date: "Dec 19, 2026", highlights: [
+        "The website sign-in no longer gets stuck on a grey screen where Reddit shows its cookie banner: Ilay answers it for you with only essential cookies (#497)",
+        "With the website sign-in, Best on the Frontpage keeps to the communities you've joined, without Reddit's recommended posts (#499)",
+        "A suspended account gets a card on Posts saying how long is left, and a refused vote or comment says why (#500)",
+    ]),
     Release(version: "2.0.193", date: "Dec 18, 2026", highlights: [
         "Faster feeds with the website sign-in: once Reddit turns down a feed's old format, Ilay asks for it the way Reddit's own app does straight away, instead of first making a request Reddit always refuses for every page",
+    ]),
+    Release(version: "2.0.191", date: "Dec 18, 2026", highlights: [
+        "Reddit is ending sign-ins with your own API key (from January 12, 2027, fully in March). If you use one, a notice on Home lets you switch to the website sign-in in one tap, keeping your settings, history and drafts",
+        "New sign-ins use the website sign-in only, since Reddit no longer issues API keys",
+        "Browsing without an account will stop working when Reddit ends API keys: Ilay now asks you to sign in instead of showing empty feeds",
     ]),
     Release(version: "2.0.184", date: "Dec 16, 2026", highlights: [
         "Fixed a crash while a post's comments load, as when opening a Reddit link from Safari",

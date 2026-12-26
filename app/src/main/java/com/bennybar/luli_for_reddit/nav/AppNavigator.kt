@@ -195,7 +195,8 @@ class AppNavigator(
             return
         }
         when {
-            isVideoUrl(uri) -> openVideo(resolveVideoUrl(raw), externalUrl = raw)
+            // Its Download saves the same file: a v.redd.it video (with its sound) or an mp4.
+            isVideoUrl(uri) -> resolveVideoUrl(raw).let { openVideo(it, downloadUrl = it, externalUrl = raw) }
             isImageUrl(uri) -> openImage(raw)
             else -> routeForRedditUrl(uri)?.let(::push) ?: openInBrowser(uri)
         }
@@ -261,6 +262,7 @@ class AppNavigator(
         val anonymous = app.session.session?.anonymous == true
         showSnackbar(
             if (anonymous) "Sign in to $action — you're browsing without an account."
+            else if (com.bennybar.luli_for_reddit.feature.home.SuspendedNotice.current.value != null) "Couldn't $action: your account is suspended."
             else "Couldn't $action: ${friendlyError(error)}",
         )
     }
