@@ -62,7 +62,10 @@ class RedditClient(
 
     // Auth-mode config, lazily loaded and refreshed on login / switch / resume.
     private val configLock = Mutex()
-    @Volatile private var configured = false
+    // Bumped by invalidateAuthConfig: a read that started before it is for the account
+    // before, and mustn't count as this one's.
+    private val generation = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var loadedGeneration = -1
     @Volatile private var webMode = false
     @Volatile private var webCookie: String? = null
     @Volatile private var webModhash: String? = null
@@ -76,21 +79,22 @@ class RedditClient(
 
     /** Force a re-read of the auth mode on the next request (login / account switch). */
     fun invalidateAuthConfig() {
-        configured = false
+        generation.incrementAndGet()
         token = null
         tokenExpiry = null
     }
 
     private suspend fun ensureConfig() {
-        if (configured) return
+        if (loadedGeneration == generation.get()) return
         configLock.withLock {
-            if (configured) return
+            val gen = generation.get()
+            if (loadedGeneration == gen) return
             webMode = store.authMode() == "web"
             webCookie = if (webMode) store.webCookie() else null
             webModhash = if (webMode) store.webModhash() else null
             username = store.username() ?: ""
             cacheUser = username.lowercase()
-            configured = true
+            loadedGeneration = gen
         }
     }
 
@@ -152,7 +156,7 @@ class RedditClient(
             renewedAt = System.currentTimeMillis()
             if (fresh == null) return@withLock false
             // An account switch while renewing: the fresh cookie is the old account's.
-            if (!configured || username != user) return@withLock false
+            if (loadedGeneration != generation.get() || username != user) return@withLock false
             webCookie = fresh
             store.updateWebCookie(fresh, user)
             true
@@ -289,10 +293,10 @@ class RedditClient(
      * network — so a feed can paint instantly and replace it when the network
      * answers.
      */
-    suspend fun cached(path: String, query: Map<String, Any?> = emptyMap()): JsonElement? {
+    suspend fun cached(path: String, query: Map<String, Any?> = emptyMap(), maxAgeMillis: Long? = null): JsonElement? {
         if (!cacheOn) return null
         ensureConfig()
-        return cache.read(cacheKey(path, query))
+        return cache.read(cacheKey(path, query), maxAgeMillis)
     }
 
     /**
@@ -364,6 +368,37 @@ class RedditClient(
         }
         if (status >= 400) Analytics.apiError(RedditConstants.OAUTH_API_BASE + path, status)
         return parseOrThrow(status, text)
+    }
+
+    /**
+     * GET from Reddit's API host. With the website sign-in, as the session's token_v2,
+     * like [postApi]: www has no /api/user_data_by_account_ids (#501). Otherwise [get].
+     */
+    suspend fun getApi(path: String, query: Map<String, Any?> = emptyMap()): JsonElement {
+        ensureConfig()
+        if (!webMode) return get(path, query)
+        webCookie?.let { if (needsNewToken(it)) refreshWebToken() }
+        val url = (RedditConstants.OAUTH_API_BASE + path).toHttpUrl().newBuilder().apply {
+            for ((k, v) in query) if (v != null) addQueryParameter(k, v.toString())
+            addQueryParameter("raw_json", "1")
+        }.build()
+        suspend fun send(): Pair<Int, String> {
+            val req = Request.Builder().url(url)
+                .header("Authorization", "Bearer ${webCookie?.let { cookieValue(it, "token_v2") }.orEmpty()}")
+                .header("User-Agent", RedditConstants.WEB_USER_AGENT)
+                .build()
+            http.await(req).use { res ->
+                captureRateLimit(res)
+                return res.code to withContext(Dispatchers.IO) { res.body.string() }
+            }
+        }
+        var (status, text) = send()
+        // A token Reddit no longer takes: renew it, retry once.
+        if ((status == 401 || status == 403) && refreshWebToken(rejected = true)) {
+            send().let { status = it.first; text = it.second }
+        }
+        if (status >= 400) Analytics.apiError(url.toString(), status)
+        return parseOrThrow(status, text) ?: throw RedditApiException(status)
     }
 
     /** POST with a JSON body (submit_gallery_post, multireddit APIs). */

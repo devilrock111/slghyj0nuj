@@ -370,13 +370,17 @@ fun PostListView(
         val top = listState.layoutInfo.visibleItemsInfo.firstOrNull {
             (it.contentType as? String)?.startsWith("post_") == true && it.offset + it.size > 0
         }?.key as? String
-        val before = controller.hideRead()
+        val shown = (controller.ui.value as? FeedUi.Data)?.state
+        // The ones that are showing: a read post a filter already hid isn't one the button hides.
+        // Counted first: with none, nothing is taken out (they went with no Undo).
+        val rules = HideRules.now(feedKey, shown?.readAtLoad ?: emptySet())
+        val hidden = shown?.posts?.distinctBy { it.id }?.count { it.id in app.history.ids.value && rules.why(it) == null } ?: 0
+        val before = if (hidden == 0) null else controller.hideRead()
         if (before == null) {
             nav.showSnackbar("No read posts here")
             return@LaunchedEffect
         }
         controller.afterHideRead = firstLeftFrom(before, app.history.ids.value, top)
-        val hidden = before.count { it.id in app.history.ids.value }
         nav.showSnackbar("Hid $hidden read post${if (hidden == 1) "" else "s"}", actionLabel = "Undo") { controller.unhideRead(before) }
     }
 
@@ -489,6 +493,9 @@ fun PostListView(
                 }
                 is FeedUi.Error -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topPadding)) {
                     if (header != null) item(key = "header", contentType = "header") { Box(Modifier.stayOnPull()) { header() } }
+                    // The chips stay, so another sort or feed can be picked from here (with the
+                    // other lists' side padding).
+                    item(key = "sortbar", contentType = "sortbar") { Box(Modifier.padding(horizontal = 7.dp)) { chips() } }
                     item(key = "error") {
                         // A quarantined or gated subreddit: opt in right here.
                         val reason = (u.error as? RedditApiException)?.reason
@@ -594,7 +601,8 @@ private fun FeedList(
     val mainFeed = feedKey.isEmpty() || feedKey == app.settings.value.postsTabKey
     val frontpage = feedKey.isEmpty() || (postsTab && mainFeed)
     val posts = rememberShownPosts(feedKey, state.posts, state.readAtLoad)
-    val hidden = state.posts.size - posts.size
+    // Posts a rule left out, each once: a post repeated at a page boundary isn't hidden.
+    val hidden = remember(state.posts, posts) { state.posts.mapTo(HashSet()) { it.id }.size - posts.size }
 
     // The first cards after the deck are dealt in once each, and only just after the list
     // lands: a card shown later (scrolled to, or rebuilt by Home's upgrade with another
@@ -609,10 +617,12 @@ private fun FeedList(
     // Paging is triggered by reaching rows near the end. If the filters hide
     // (almost) everything loaded, there are no rows to reach and the list
     // can't scroll, so the feed stalled blank. Keep fetching instead, up to a
-    // bound in case nothing ever matches.
-    LaunchedEffect(posts.size, state.hasMore, state.loadingMore, state.posts.size) {
+    // bound in case nothing ever matches: posts looked through, read ones included (#492).
+    val lookedEnough = state.lookedAt >= state.lookUntil
+    // (lookedAt too: a fresh first page the same as the saved one painted changed nothing else.)
+    LaunchedEffect(posts.size, state.hasMore, state.loadingMore, state.lookedAt, state.lookUntil) {
         // (Not after a failed page: that would retry in a loop. The footer offers Retry.)
-        if (posts.size < 10 && state.hasMore && !state.loadingMore && !state.moreFailed && state.posts.size < 250) controller.loadMore(catchUp = true)
+        if (posts.size < 10 && state.hasMore && !state.loadingMore && !state.moreFailed && !lookedEnough) controller.loadMore(catchUp = true)
     }
 
     // Page early, 10 cards from the end (a fast flick covers several cards in
@@ -626,7 +636,9 @@ private fun FeedList(
     val offer = postsTab && mainFeed && com.bennybar.luli_for_reddit.feature.digest.rememberDigestOffer()
     // Posts only: Reddit is ending API keys, for an account signed in with one.
     val apiKeyNotice = postsTab && mainFeed && com.bennybar.luli_for_reddit.feature.home.rememberApiKeyNotice()
-    val headerCount = (if (header != null) 2 else 1) + (if (offer) 1 else 0) + (if (apiKeyNotice) 1 else 0) // header + sort bar (+ the cards)
+    val suspension = if (postsTab && mainFeed) com.bennybar.luli_for_reddit.feature.home.rememberSuspension() else null
+    val headerCount = (if (header != null) 2 else 1) + (if (offer) 1 else 0) + (if (apiKeyNotice) 1 else 0) +
+        (if (suspension != null) 1 else 0) // header + sort bar (+ the cards)
     // Back from Browse media (#103): the post it was on comes to the top.
     val firstPostRow by rememberUpdatedState(headerCount + if (homeStatus is HomeStatus.Saved || homeStatus is HomeStatus.FellBack) 1 else 0)
     // After the Hide read posts button (#493): once the list shows without them, to the first
@@ -651,7 +663,10 @@ private fun FeedList(
         }
     }
     // 10 posts from the end = 11 rows counting the footer.
-    LoadMoreNearEnd(listState, fromEnd = 11, page = state.posts.size to state.after, onLoadMore = controller::loadMore)
+    // Not once it stopped looking for posts to show (#492): with none on screen, the end is
+    // always near, and paging went on through every post.
+    val stoppedLooking by rememberUpdatedState(posts.size < 10 && lookedEnough)
+    LoadMoreNearEnd(listState, fromEnd = 11, page = state.posts.size to state.after, onLoadMore = { if (!stoppedLooking) controller.loadMore() })
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .distinctUntilChanged()
@@ -704,6 +719,7 @@ private fun FeedList(
         if (header != null) item(key = "header", contentType = "header") { Box(Modifier.stayOnPull()) { header() } }
         item(key = "sortbar", contentType = "sortbar") { chips() }
         if (apiKeyNotice) item(key = "api_key_notice", contentType = "api_key_notice") { com.bennybar.luli_for_reddit.feature.home.ApiKeyNoticeCard() }
+        if (suspension != null) item(key = "suspended_notice", contentType = "suspended_notice") { com.bennybar.luli_for_reddit.feature.home.SuspendedNoticeCard(suspension) }
         if (offer) item(key = "digest_offer", contentType = "digest_offer") { com.bennybar.luli_for_reddit.feature.digest.DigestOfferCard() }
         // Not your live Home: say what this is instead (until the next load works).
         if (homeStatus is HomeStatus.Saved || homeStatus is HomeStatus.FellBack) {
@@ -723,8 +739,23 @@ private fun FeedList(
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 when {
-                    state.loadingMore -> Loading()
+                    state.loadingMore -> {
+                        Loading()
+                        // Looking for posts to show (#492): how far it got.
+                        if (posts.size < 10 && state.lookedAt > 0) {
+                            Text("Looked through ${"%,d".format(state.lookedAt)} posts…", Modifier.padding(top = 12.dp), color = muted)
+                        }
+                    }
                     state.moreFailed -> LoadMoreFailed(controller::loadMore)
+                    // Stopped looking for posts to show (#492): say so, and offer more.
+                    state.hasMore && posts.size < 10 && lookedEnough -> {
+                        Text(
+                            "Nothing ${if (posts.isEmpty()) "" else "more "}to show in the first ${"%,d".format(state.lookedAt)} posts: they're read or filtered out.",
+                            Modifier.padding(horizontal = 32.dp),
+                            color = muted, textAlign = TextAlign.Center,
+                        )
+                        TextButton(onClick = controller::lookFurther, Modifier.padding(top = 8.dp)) { Text("Look further back") }
+                    }
                     state.hasMore -> {}
                     // Reddit has retired r/all: with the website sign-in it comes back empty, not as an error.
                     posts.isEmpty() && feedKey.equals("all", ignoreCase = true) -> {

@@ -83,7 +83,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -147,6 +146,19 @@ class SubscriptionsViewModel : ViewModel() {
 
     init {
         load()
+        // A join, leave or follow on another page (a community's, a profile's): the list again.
+        viewModelScope.launch { changed.drop(1).collect { load() } }
+    }
+
+    companion object {
+        /** Bumped after a join, leave or follow anywhere: Explore, the side bar and Home's favorites reload. */
+        val changed = MutableStateFlow(0)
+    }
+
+    /** A star flipped: shown at once, before Reddit answers; the reload after puts the row in its place. */
+    fun setFavorite(name: String, favorite: Boolean) {
+        val list = (_subs.value as? Async.Data)?.value ?: return
+        _subs.value = Async.Data(list.map { if (it.name == name) it.copy(userHasFavorited = favorite) else it })
     }
 
     fun load(force: Boolean = false): Job {
@@ -158,7 +170,8 @@ class SubscriptionsViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _subs.value = Async.Error(e)
+                // A loaded list stays: a reload after a join elsewhere failing blanked Explore and the side bar.
+                if (_subs.value !is Async.Data) _subs.value = Async.Error(e)
             }
         }.also { job = it }
     }
@@ -253,14 +266,17 @@ internal fun ExploreTab(selected: Boolean = true) {
 
     // The star toggle: favouriting reorders the list, so reload it after.
     fun toggleFavorite(s: Subreddit) {
+        val next = !s.userHasFavorited
+        vm.setFavorite(s.name, next)
         scope.launch {
             try {
-                app.repository.setSubredditFavorite(s.name, !s.userHasFavorited)
+                app.repository.setSubredditFavorite(s.name, next)
                 vm.load()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                nav.showActionError(if (s.userHasFavorited) "unfavorite" else "favorite", e)
+                vm.setFavorite(s.name, !next)
+                nav.showActionError(if (next) "favorite" else "unfavorite", e)
             }
         }
     }
@@ -329,7 +345,7 @@ internal fun ExploreTab(selected: Boolean = true) {
                                 shape = shape,
                                 interactionSource = press,
                             ) {
-                                Icon(if (postsAll) Icons.Rounded.Home else Icons.Rounded.Public, null, Modifier.size(18.dp))
+                                Icon(if (postsAll) com.bennybar.luli_for_reddit.ui.HomeFilledIcon else Icons.Rounded.Public, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (postsAll) "Frontpage" else "All")
                             }

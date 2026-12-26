@@ -45,6 +45,11 @@ private let popularSubsFields: Set<String> = [
 ]
 
 /// An uploaded media asset: its public S3 url and Reddit asset id (= media_id).
+/// A suspended account's end of suspension, in epoch seconds (nil: permanent), #500.
+struct Suspension: Sendable, Equatable {
+    let endsAtSeconds: Double?
+}
+
 struct MediaAsset: Sendable {
     let url: String
     let assetId: String
@@ -150,6 +155,8 @@ final class RedditRepository: Sendable {
         // pushed in from settings.
         var subsCache: [Subreddit]?
         var subsCacheAt = 0
+        // Bumped by clearSubsCache: a load that started before it is the account before's.
+        var subsGeneration = 0
         var subsCacheEnabled = true
         var subsCacheTtlMillis = 10 * 60_000
         // The raw JSON of recently parsed posts (bounded), so a ranked For You
@@ -331,12 +338,21 @@ final class RedditRepository: Sendable {
             // Reddit's app loads a feed page as post ids, then the posts by id
             // (its page sizes: 6 first, then 24).
             var cursor = after
+            // The website's Home feed under Best mixes in recommended posts from communities
+            // you haven't joined; Best keeps to the ones you have, as with the API (#499).
+            // Unknown subscriptions keep the feed as it comes.
+            var joined: Set<String>?
+            if subreddit == nil, sort == .best,
+               let subs = try? await self.getSubscribedSubreddits(), !subs.isEmpty {
+                joined = Set(subs.map { $0.name.lowercased() })
+            }
             // PostsByIds drops removed posts, so a page can come back empty
             // while the feed goes on: skip ahead a few pages, not end it there.
             for _ in 0..<5 {
                 guard let q = gqlFeedQuery(subreddit, sort, time, cursor) else { throw RedditApiException(statusCode: 403) }
                 let ids = gqlFeedPostIds(try await self.client.gql(q.operation, q.hash, q.variables))
-                let posts = try await self.getPostsByIds(ids)
+                var posts = try await self.getPostsByIds(ids)
+                if let joined { posts = posts.filter { joined.contains($0.subreddit.lowercased()) } }
                 cursor = ids.last
                 if !posts.isEmpty || cursor == nil { return Listing(items: posts, after: cursor) }
             }
@@ -345,9 +361,9 @@ final class RedditRepository: Sendable {
     }
 
     /// The last cached first page for exactly this feed, or nil (to paint instantly).
-    func cachedPosts(subreddit: String? = nil, sort: PostSort = .best, time: TopTime = .day, limit: Int = 25) async -> Listing<Post>? {
+    func cachedPosts(subreddit: String? = nil, sort: PostSort = .best, time: TopTime = .day, limit: Int = 25, maxAgeMillis: Int? = nil) async -> Listing<Post>? {
         let base = subreddit.map { "/r/\($0)" } ?? ""
-        guard let json = await client.cached("\(base)/\(sort.path)", postsQuery(sort, time, nil, limit)) else { return nil }
+        guard let json = await client.cached("\(base)/\(sort.path)", postsQuery(sort, time, nil, limit), maxAgeMillis: maxAgeMillis) else { return nil }
         let listing = parsePostListing(json, fromCache: true)
         return listing.items.isEmpty ? nil : listing
     }
@@ -381,12 +397,10 @@ final class RedditRepository: Sendable {
         }
     }
 
-    /// Commenters' profile pictures (#133), lowercased name → url, from the first page of
-    /// the thread's GraphQL comment forest (the .json comments carry none). Website sign-in only.
     /// Users' profile pictures by account id (t2_…), up to 100 a request (#185): lowercased
-    /// name → picture. With an API key, where comments come without them.
+    /// name → picture. On the API host with either sign-in: www answers 404 (#501).
     func getUserIcons(_ ids: [String]) async throws -> [String: String] {
-        let json = try await client.get("/api/user_data_by_account_ids", [("ids", ids.joined(separator: ","))])
+        let json = try await client.getApi("/api/user_data_by_account_ids", [("ids", ids.joined(separator: ","))])
         return Self.parseUserIcons(json)
     }
 
@@ -399,16 +413,6 @@ final class RedditRepository: Sendable {
             out[name.lowercased()] = img
         }
         return out
-    }
-
-    /// One page of a thread's GraphQL comment forest (about 25 comments, the rest folded
-    /// into "more" entries): its commenters' pictures, and the cursor of the page after
-    /// (the top-level "more"), if any.
-    func getCommentAvatars(postId: String, sort: String, after: String? = nil) async throws -> (icons: [String: String], next: String?) {
-        let data = try await client.gql("PostComments", GQL_POST_COMMENTS, postCommentsVariables("t3_\(postId)", sort, nil, after))
-        let trees = data["postInfoById"]["commentForest"]["trees"].arr() ?? []
-        let next = trees.last { $0["more"].obj() != nil && ($0["depth"].int() ?? 0) == 0 }?["more"]["cursor"].str()
-        return (gqlAuthorIcons(trees), next)
     }
 
     /// Parses a comments response (live or saved offline).
@@ -623,6 +627,7 @@ final class RedditRepository: Sendable {
         state.withLock {
             $0.subsCache = nil
             $0.subsCacheAt = 0
+            $0.subsGeneration += 1
         }
     }
 
@@ -633,6 +638,7 @@ final class RedditRepository: Sendable {
             return nil
         }
         if let cached { return cached }
+        let generation = state.withLock { $0.subsGeneration }
         var result: [Subreddit] = []
         var after: String?
         // Reddit caps at 100/page; loop a few pages for heavy subscribers.
@@ -654,6 +660,7 @@ final class RedditRepository: Sendable {
             return x != y ? x < y : a.offset < b.offset
         }.map(\.element)
         state.withLock {
+            if $0.subsGeneration != generation { return }
             $0.subsCache = sorted
             $0.subsCacheAt = nowMillis()
         }
@@ -812,6 +819,12 @@ final class RedditRepository: Sendable {
         // no author, body or timestamp. Fill those in from what was sent, or
         // the new comment shows up blank (it looked like the reply vanished).
         if !c.body.isEmpty, c.author != "[deleted]" { return c }
+        // The comment as Reddit has it, by its id: your flair in the community too, which
+        // the filled-in copy below can't know (#521).
+        if let info = try? await client.getApi("/api/info", [("id", c.fullname)])["data"]["children"][0] {
+            let full = Comment.fromChild(info, depth)
+            if !full.body.isEmpty { return full }
+        }
         let username = await app.session.username
         return c.with {
             $0.author = username
@@ -1012,6 +1025,15 @@ final class RedditRepository: Sendable {
         return rules
     }
 
+    /// Your account's suspension (#500): nil when it isn't suspended, else when it ends
+    /// (nil end: Reddit gives none, a permanent suspension).
+    func getSuspension() async throws -> Suspension? {
+        let json = try await client.get(await client.isWebMode() ? "/api/me.json" : "/api/v1/me")
+        let me = json["data"].obj().map { JsonElement.object($0) } ?? json
+        guard me["is_suspended"].bool() == true else { return nil }
+        return Suspension(endsAtSeconds: me["suspension_expiration_utc"].double())
+    }
+
     /// Reports a user to Reddit's admins (#221).
     func reportUser(_ username: String, reason: String) async throws {
         try await client.post("/api/report_user", [("user", username), ("reason", reason)])
@@ -1073,13 +1095,14 @@ final class RedditRepository: Sendable {
     }
 
     /// Sets your user flair in [subreddit] ([choice] nil: no flair). [text]: your words, for an editable choice.
+    /// On the API host: with the website sign-in, www answers this with "page not found" (#510).
     func setUserFlair(_ subreddit: String, username: String, choice: UserFlairChoice?, text: String?) async throws {
         var data: Fields = [("api_type", "json"), ("name", username)]
         if let choice {
             data.append(("flair_template_id", choice.id))
             if choice.editable, let text { data.append(("text", text)) }
         }
-        try throwIfErrors(try await client.post("/r/\(subreddit)/api/selectflair", data))
+        try throwIfErrors(try await client.postApi("/r/\(subreddit)/api/selectflair", data))
     }
 
     /// The post flairs you can pick in [subreddit] (v2: with colours, emoji and editable text; ".json" as for user flair).
@@ -1089,9 +1112,9 @@ final class RedditRepository: Sendable {
         return (json.arr() ?? []).map(Flair.fromJson).filter { !$0.text.isEmpty }
     }
 
-    /// Sets the flair of your post [postFullname] in [subreddit] ([flair] nil: no flair; its text is yours for an editable one).
+    /// Sets the flair of your post [postFullname] in [subreddit] ([flair] nil: no flair; its text is yours for an editable one). API host, as setUserFlair.
     func setPostFlair(_ subreddit: String, postFullname: String, flair: Flair?) async throws {
-        try throwIfErrors(try await client.post("/r/\(subreddit)/api/selectflair", Self.postFlairForm(postFullname, flair)))
+        try throwIfErrors(try await client.postApi("/r/\(subreddit)/api/selectflair", Self.postFlairForm(postFullname, flair)))
     }
 
     /// /api/selectflair's form for a post's flair; the text only for an editable template, as for user flair.

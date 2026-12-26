@@ -188,7 +188,6 @@ struct FloatingChipsTracker {
     /// How far it's out from under the bar: 0 = fully out, -height = away.
     private(set) var shift: CGFloat = 0
     private var lastOffset: CGFloat?
-    private var scrollingUp = false
 
     /// The list's new position. Rubber-banding at either end doesn't count: it isn't a scroll.
     mutating func scrolled(to offset: CGFloat, min low: CGFloat, max high: CGFloat) {
@@ -196,7 +195,6 @@ struct FloatingChipsTracker {
         defer { lastOffset = clamped }
         guard let last = lastOffset, clamped != last else { return }
         let delta = last - clamped // Positive: scrolled up.
-        scrollingUp = delta > 0
         shift = Swift.min(Swift.max(shift + delta, -height), 0)
     }
 
@@ -211,11 +209,12 @@ struct FloatingChipsTracker {
         y >= top ? 1 : Swift.max(0, (y + height - top) / height)
     }
 
-    /// Stopped half way: finishes the way you were going (a little scroll up brings it
-    /// out), and only hides with the list scrolled past its place. Returns if it moved.
+    /// Stopped half way: finishes whichever way is nearer (#504), so a few points either
+    /// way no longer put it all away or bring it all back; and only hides with the list
+    /// scrolled past its place. Returns if it moved.
     mutating func settle(past: Bool) -> Bool {
         guard shift != 0, shift != -height else { return false }
-        shift = past && !scrollingUp ? -height : 0
+        shift = past && shift < -height / 2 ? -height : 0
         return true
     }
 }
@@ -308,7 +307,12 @@ struct HomeStatusStrip: View {
     var hasMore = false
     var failed = false // the next page failed to load
     var hidden = 0
+    var lookedAt = 0 // stopped after this many posts with (almost) none to show (#492)
+    var lookedSoFar = 0 // looking for posts to show: how far it got
+    var showsNone = false
+    var retiredAll = false // this is r/all, which Reddit has retired
     @ObservationIgnored var retry: () -> Void = {}
+    @ObservationIgnored var lookFurther: () -> Void = {}
     /// "Why?" (#419): which rules hid what, and a way to show them again.
     @ObservationIgnored var showWhy: () -> Void = {}
 }
@@ -320,12 +324,28 @@ struct FeedFooter: View {
         VStack(spacing: 8) {
             if model.loadingMore {
                 ProgressView()
+                if model.lookedSoFar > 0 {
+                    Text("Looked through \(model.lookedSoFar.formatted()) posts…").foregroundStyle(.secondary)
+                }
             } else if model.failed {
                 // Paging otherwise only retries when a new scroll starts near the end.
                 HStack(spacing: 4) {
                     Text("Couldn't load more").foregroundStyle(.secondary)
                     Button("Retry", action: model.retry)
                 }
+            } else if model.lookedAt > 0 {
+                Text("Nothing \(model.showsNone ? "" : "more ")to show in the first \(model.lookedAt.formatted()) posts: they're read or filtered out.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                Button("Look further back", action: model.lookFurther)
+            } else if !model.hasMore, model.showsNone, model.retiredAll {
+                // Reddit has retired r/all: with the website sign-in it comes back empty, not as an error.
+                Text("Reddit has retired r/all, so it comes back empty.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                Button("Open r/popular") { app.navigator.openSubreddit("popular") }
             } else if !model.hasMore {
                 Text("— end —").foregroundStyle(.secondary)
             }

@@ -55,6 +55,94 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.203", "Dec 25, 2026",
+        listOf(
+            "Swiping back while a page is still opening goes back cleanly, without the two pages trading places (#525)",
+            "The community's name no longer slides over the \"Viewing a single thread\" capsule (#522)",
+            "\"Look further back\" looks twice as far with each tap (1,000, 2,000, then 4,000 posts), and shows how many posts it has looked through (#492)",
+            "Usernames on comments are bolder in the Calm style (#524)",
+        ),
+    ),
+    Release(
+        "2.0.202", "Dec 25, 2026",
+        listOf(
+            "A big round of fixes from a full review of the app",
+            "New post: picking a community no longer overwrites that community's saved draft; it asks which to keep. A post still uploading when you leave keeps going, and never goes out as another account",
+            "Signing out also signs you out of Reddit's website inside Ilay, so the next sign-in starts clean",
+            "Feeds: a failed refresh keeps the list and says why, the loading spinner at the end no longer sticks, and votes or saves made on Reddit elsewhere show up",
+            "Saved, search and community pages show a Retry instead of loading forever when Reddit fails",
+            "Posts open faster with the website sign-in (the thread was being fetched twice)",
+            "Download saves every picture of a gallery, with the original image where there is one",
+            "The video viewer closes with a swipe down, and a clip that fails shows Retry",
+            "Editing a comment while it's translated edits your own text, not the translation",
+            "Comment search opens collapsed threads when you step to a match",
+            "Reddit links to a search open Ilay's search; wiki and submit links open in the browser",
+            "\"Clear all data\" is now \"Sign out and delete keys\", which is what it does",
+        ),
+    ),
+    Release(
+        "2.0.201", "Dec 25, 2026",
+        listOf(
+            "A link to a comment opens on that comment, highlighted for a moment, instead of at the top of the post (#520)",
+            "With the website sign-in, a comment you post shows your flair in that community straight away (#521)",
+            "In long threads, every commenter's profile picture loads, not only the first 200 (#519)",
+            "The Posts tab and menus use Material's current rounded home icon (#518)",
+        ),
+    ),
+    Release(
+        "2.0.200", "Dec 24, 2026",
+        listOf(
+            "A hidden spoiler covers its emojis too, and spoilers are drawn as rounded boxes (#517)",
+        ),
+    ),
+    Release(
+        "2.0.199", "Dec 24, 2026",
+        listOf(
+            "With Hide read posts, a feed where everything new is already read stops after 500 posts and offers \"Look further back\", instead of going through every post for over a minute (#492)",
+            "Ilay remembers your last 20,000 read posts instead of 5,000, so posts you read a while ago no longer come back with Hide read posts (#516)",
+            "A community you open after a few hours shows the loading view, not the posts from your last visit (#512)",
+            "Vote arrows stretch a little toward their direction when you vote (#515)",
+        ),
+    ),
+    Release(
+        "2.0.198", "Dec 22, 2026",
+        listOf(
+            "With the website sign-in, changing your flair in a community, or your post's flair, works again instead of failing with an error (#510)",
+        ),
+    ),
+    Release(
+        "2.0.197", "Dec 21, 2026",
+        listOf(
+            "The top bar finishes whichever way is nearer when you stop scrolling, so a small scroll no longer hides or shows it all at once (#504)",
+            "Polls show their options in search results (#505)",
+            "Even space above and below the chips in search (#506)",
+            "Browse media opened while the feed loads no longer runs through every post on its own (#507)",
+            "\"Show N replies\" lines up with the comment in the Calm style, off the thread lines (#508)",
+            "A pull to refresh no longer hangs on a request Reddit is slow to answer: it asks once more, and Feed activity notes slow answers (#492)",
+        ),
+    ),
+    Release(
+        "2.0.196", "Dec 20, 2026",
+        listOf(
+            "Scrolling right after you pull to refresh no longer leaves a blank band above the list, and coming back to the top while it refreshes moves the content back below the indicator, which no longer covers it (#503)",
+            "Poll options stand out from the card in the Calm layout's light mode (#502)",
+        ),
+    ),
+    Release(
+        "2.0.195", "Dec 20, 2026",
+        listOf(
+            "With the website sign-in, commenters' profile pictures load like with an API key: quickly, all the way down long threads and in replies you expand later; post cards and Inbox get posters' and senders' pictures too (#501)",
+        ),
+    ),
+    Release(
+        "2.0.194", "Dec 19, 2026",
+        listOf(
+            "The website sign-in no longer gets stuck on a grey screen where Reddit shows its cookie banner: Ilay answers it for you with only essential cookies (#497)",
+            "With the website sign-in, Best on the Frontpage keeps to the communities you've joined, without Reddit's recommended posts (#499)",
+            "A suspended account gets a card on Posts saying how long is left, and a refused vote or comment says why (#500)",
+        ),
+    ),
+    Release(
         "2.0.193", "Dec 18, 2026",
         listOf(
             "Faster feeds with the website sign-in: once Reddit turns down a feed's old format, Ilay asks for it the way Reddit's own app does straight away, instead of first making a request Reddit always refuses for every page",

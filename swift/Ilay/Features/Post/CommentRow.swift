@@ -197,7 +197,7 @@ struct CommentRowView: View {
                 // Settings › Profile pictures in comments › None (#369): nothing beside the name.
                 if env.calm, !app.settings.value.commentAvatarsHidden { AuthorDot(name: c.author) }
                 Text(verbatim: c.author)
-                    .font(.footnote.weight(env.calm ? .medium : .semibold))
+                    .font(.footnote.weight(.semibold)) // #524
                     .foregroundStyle(userPillText(c.author) ?? nameColor)
                     .lineLimit(1)
                     .userPill(c.author)
@@ -292,9 +292,9 @@ private struct CommentActionsRow: View {
                 HStack(spacing: 3) {
                     GlassPill(symbol: "arrow.up", value: c.scoreHidden ? "–" : compactNumber(c.score),
                               valueTint: down ? votes.down : nil, label: "Upvote", on: up, tint: votes.up,
-                              leading: 16, trailing: 5, haptic: true, bounces: false) { actions.vote(c, 1) }
+                              leading: 16, trailing: 5, haptic: true, bounces: false, vote: 1) { actions.vote(c, 1) }
                     GlassPill(symbol: "arrow.down", label: "Downvote", on: down, tint: votes.down,
-                              leading: 5, trailing: 16, haptic: true, bounces: false) { actions.vote(c, -1) }
+                              leading: 5, trailing: 16, haptic: true, bounces: false, vote: -1) { actions.vote(c, -1) }
                 }
                 // Deep rows have no width for the word: it broke into "Re-ply".
                 GlassPill(symbol: "arrowshape.turn.up.left", value: c.depth < 3 ? "Reply" : nil, label: "Reply") { actions.reply(c) }
@@ -376,6 +376,8 @@ struct GlassPill: View {
     var haptic = false
     /// Votes don't pop (#141).
     var bounces = true
+    /// 1 / -1: a vote arrow, which stretches when cast (#515).
+    var vote = 0
     let action: () -> Void
     @State private var taps = 0
 
@@ -388,6 +390,7 @@ struct GlassPill: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: symbol).symbolEffect(.bounce, value: bounces ? taps : 0)
+                    .voteStretch(trigger: taps, on: on, vote: vote)
                 if let value {
                     Text(verbatim: value).monospacedDigit().lineLimit(1).fixedSize()
                         .foregroundStyle(valueTint ?? (on ? tint : .primary))
@@ -468,12 +471,17 @@ private struct VoteArrow: View {
     let on: Bool
     let tint: Color
     let action: () -> Void
+    @State private var taps = 0
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            taps += 1
+            action()
+        } label: {
             Image(systemName: symbol)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(on ? tint : .secondary)
+                .voteStretch(trigger: taps, on: on, vote: symbol == "arrow.up" ? 1 : -1)
                 .frame(width: 36, height: 34)
                 .contentShape(.rect)
         }
@@ -602,29 +610,54 @@ struct CommentMediaView: View {
     }
 
     var body: some View {
-        Button {
-            app.navigator.openLink(uri.absoluteString)
-        } label: {
-            if isVideoUrl(uri) {
-                video
-            } else {
-                image
-                    .overlay(alignment: .topTrailing) {
-                        if isGifUrl(uri) {
-                            Text(verbatim: "GIF")
-                                .font(.caption2.bold())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.black.opacity(0.54), in: .rect(cornerRadius: 6))
-                                .padding(6)
-                        }
-                    }
+        // It plays in place as feed videos do (#441): muted, looping, one at a time, while on
+        // screen, per Settings › Autoplay media. A Reddit one once its shape is known, so
+        // the comment doesn't change height under it.
+        if isVideoUrl(uri), autoplayNow(app.settings.value), redditVideoId == nil || still != nil {
+            let height = still.map { min(260, width / min(max($0.aspect, 0.3), 3)) } ?? 200
+            let clip = redditVideoId.map { "https://v.redd.it/\($0)/HLSPlaylist.m3u8" }
+                ?? (uri.path.lowercased().hasSuffix(".gifv")
+                    ? uri.absoluteString.replacingOccurrences(of: ".gifv", with: ".mp4", options: .caseInsensitive)
+                    : uri.absoluteString)
+            ZStack {
+                if let frame = still?.frame {
+                    Image(uiImage: frame)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: height)
+                        .background(.black)
+                }
+                // Its own tap and mute button, so not inside the Button below.
+                InlineVideo(url: clip, height: height, silent: redditVideoId == nil) { app.navigator.openLink(uri.absoluteString) }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .clipShape(.rect(cornerRadius: 12))
+        } else {
+            Button {
+                app.navigator.openLink(uri.absoluteString)
+            } label: {
+                if isVideoUrl(uri) {
+                    video
+                } else {
+                    image
+                        .overlay(alignment: .topTrailing) {
+                            if isGifUrl(uri) {
+                                Text(verbatim: "GIF")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.black.opacity(0.54), in: .rect(cornerRadius: 6))
+                                    .padding(6)
+                            }
+                        }
+                }
+            }
+            .buttonStyle(.plain)
+            .clipShape(.rect(cornerRadius: 12))
+            .zoomSource()
         }
-        .buttonStyle(.plain)
-        .clipShape(.rect(cornerRadius: 12))
-        .zoomSource()
     }
 
     /// A Reddit-hosted video shows its first frame, in its own shape (#385); others, or
@@ -697,7 +730,7 @@ struct MoreRowView: View {
                 } else {
                     Image(systemName: c.moreChildren.isEmpty ? "arrow.turn.down.right" : "plus.circle")
                 }
-                Text(c.moreChildren.isEmpty ? "Continue thread" : "\(c.moreCount) more replies")
+                Text(c.moreChildren.isEmpty ? "Continue thread" : c.moreCount > 0 ? "\(c.moreCount) more replies" : "More replies")
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(.tint)

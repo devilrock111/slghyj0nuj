@@ -101,6 +101,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ripple
@@ -182,6 +184,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.bennybar.luli_for_reddit.ui.userName
 
+/** The vote each post is waiting to send to Reddit, by post id (main thread only; see [PostActions.vote]). */
+private val votesToSend = HashMap<String, Int>()
+
 /**
  * The actions behind a card. Network calls run on the app scope, so a vote
  * still completes (or rolls back) if the card scrolls away mid-request.
@@ -200,13 +205,35 @@ internal class PostActions(val post: Post, val nav: AppNavigator) {
         overrides.setVote(post, target)
         val learner = app.forYou.learner
         learner.vote(post, current, target)
+        // One request per post at a time, the latest vote last: two quick votes were two
+        // requests with no order between them, and the first one failing undid the second.
+        if (votesToSend.put(post.id, target) != null) return // the one in flight sends it after
         app.scope.launch {
-            try {
-                app.repository.vote(post.fullname, target)
-            } catch (e: Exception) {
-                overrides.setVote(post, current) // revert
-                learner.vote(post, target, current)
-                nav.showActionError("vote", e)
+            var sent = current // what Reddit has
+            var unsure = false // a request failed here: Reddit may have applied it all the same
+            while (true) {
+                val want = votesToSend[post.id] ?: break
+                if (want == sent && !unsure) {
+                    votesToSend.remove(post.id)
+                    break
+                }
+                try {
+                    app.repository.vote(post.fullname, want)
+                    sent = want
+                    unsure = false
+                } catch (e: Exception) {
+                    // A newer vote was made meanwhile: that one is sent, nothing to undo. Always:
+                    // a request that timed out may have reached Reddit, so `sent` can't be trusted.
+                    if (votesToSend[post.id] != want) {
+                        unsure = true
+                        continue
+                    }
+                    votesToSend.remove(post.id)
+                    overrides.setVote(post, sent) // revert
+                    learner.vote(post, want, sent)
+                    nav.showActionError("vote", e)
+                    break
+                }
             }
         }
     }
@@ -689,7 +716,7 @@ private fun BannerMedia(p: Post, a: PostActions, s: Settings, height: Dp) {
                 .mediaSource(p.id, RoundedCornerShape(corner(16.dp)))
                 .clip(RoundedCornerShape(corner(16.dp)))
                 .background(cs.surfaceContainerHighest)
-                .clickable(onClick = a::openMedia),
+                .clickable(onClickLabel = "Open media", onClick = a::openMedia),
         ) {
             if (url != null) FeedImage(url, Modifier.fillMaxSize(), standIn = p.previewMedUrl)
             if (p.type == PostType.VIDEO || p.type == PostType.GIF) PlayBadge(Modifier.align(Alignment.Center))
@@ -761,7 +788,7 @@ private fun Header(p: Post, a: PostActions, s: Settings) = ExactTaps {
                     content = cs.onSecondaryContainer,
                     fontSize = 13.sp,
                     // Pressed as the circle it is, not a square (#463).
-                    modifier = Modifier.clip(CircleShape).clickable(onClick = a::openSubreddit),
+                    modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "open r/${p.subreddit}", onClick = a::openSubreddit),
                 )
                 if (s.postAvatars) PosterBadge(p, 13.dp, cs.surfaceContainerLow, Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
             }
@@ -955,7 +982,9 @@ fun PollOptions(p: Post) {
                             bottomStart = if (i == n - 1) big else small, bottomEnd = if (i == n - 1) big else small,
                         ),
                     )
-                    .background(cs.surfaceContainerHigh),
+                    // On a light Calm card (itself surfaceContainerHigh) the lighter control tint,
+                    // or the options vanish into the card (#502).
+                    .background(calmControlColor()),
             ) {
                 if (votes != null) {
                     Box(Modifier.matchParentSize().fillMaxWidth(share).background(if (chosen) cs.primaryContainer else cs.surfaceContainerHighest))
@@ -1029,7 +1058,7 @@ private fun MediaPreview(p: Post, a: PostActions, s: Settings, radius: Dp = 16.d
             .mediaSource(p.id, RoundedCornerShape(corner(radius)))
             .clip(RoundedCornerShape(corner(radius)))
             .background(cs.surfaceContainerHighest)
-            .clickable(onClick = a::openMedia),
+            .clickable(onClickLabel = "Open media", onClick = a::openMedia),
     ) {
         if (url != null) FeedImage(url, Modifier.fillMaxSize(), brokenIcon = true, standIn = p.previewMedUrl)
         if (p.type == PostType.VIDEO) PlayBadge(Modifier.align(Alignment.Center))
@@ -1083,7 +1112,7 @@ private fun LinkPreview(p: Post, a: PostActions) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(corner(16.dp)))
             .background(cs.surfaceContainerHighest)
-            .clickable(onClick = a::openMedia),
+            .clickable(onClickLabel = "Open media", onClick = a::openMedia),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (p.thumbnailUrl != null) {
@@ -1122,7 +1151,7 @@ private fun ActionsRow(p: Post, a: PostActions) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         VotePill(score, likes, onUp = { a.vote(1) }, onDown = { a.vote(-1) })
         Spacer(Modifier.width(8.dp))
-        CountChip(Icons.Outlined.Chat, compactNumber(numComments), onClick = a::openDetail)
+        CountChip(Icons.Outlined.Chat, compactNumber(numComments), onClick = a::openDetail, description = "Comments")
         Spacer(Modifier.weight(1f))
         ReadToggle(p, a)
         IconButton(onClick = a::toggleSave) {
@@ -1145,7 +1174,7 @@ private fun SlimActionsRow(p: Post, a: PostActions) {
     Row(Modifier.padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         VotePill(live.score, live.likes, onUp = { a.vote(1) }, onDown = { a.vote(-1) }, slim = true)
         Spacer(Modifier.width(6.dp))
-        CountChip(Icons.Outlined.Chat, compactNumber(live.numComments), onClick = a::openDetail, slim = true)
+        CountChip(Icons.Outlined.Chat, compactNumber(live.numComments), onClick = a::openDetail, slim = true, description = "Comments")
         Spacer(Modifier.weight(1f))
         CalmGhost(
             if (seen) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline,
@@ -1202,12 +1231,37 @@ fun VotePill(score: Int, likes: Boolean?, onUp: () -> Unit, onDown: () -> Unit, 
     ) {
         MiniButton(Icons.Rounded.ArrowUpward, if (up) votes.up else cs.onSurfaceVariant, "Upvote", onUp, on = up, interaction = upPress, slim = slim)
         Text(compactNumber(score), fontWeight = FontWeight.Bold, color = countColor, fontSize = if (slim) 13.sp else TextUnit.Unspecified)
-        MiniButton(Icons.Rounded.ArrowDownward, if (down) votes.down else cs.onSurfaceVariant, "Downvote", onDown, on = down, interaction = downPress, slim = slim)
+        MiniButton(Icons.Rounded.ArrowDownward, if (down) votes.down else cs.onSurfaceVariant, "Downvote", onDown, on = down, interaction = downPress, slim = slim, up = false)
+    }
+}
+
+/**
+ * A vote arrow stretches toward its direction when the vote is cast, as if pushed, then
+ * springs back (#515): the answer to your tap, not decoration. Drawn only (graphicsLayer):
+ * nothing is measured or recomposed while it plays. Not on first show or when undone.
+ */
+@Composable
+internal fun Modifier.voteStretch(on: Boolean, up: Boolean): Modifier {
+    val stretch = remember { Animatable(0f) }
+    val was = remember { booleanArrayOf(on) }
+    LaunchedEffect(on) {
+        val cast = on && !was[0]
+        was[0] = on
+        if (!cast) return@LaunchedEffect
+        stretch.animateTo(1f, tween(70))
+        stretch.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 600f))
+    }
+    return graphicsLayer {
+        val k = stretch.value
+        scaleY = 1f + 0.3f * k
+        scaleX = 1f - 0.1f * k
+        // The arrow's tail stays put; its point goes up (or down).
+        transformOrigin = TransformOrigin(0.5f, if (up) 1f else 0f)
     }
 }
 
 @Composable
-private fun MiniButton(icon: ImageVector, tint: Color, label: String, onClick: () -> Unit, on: Boolean = false, interaction: MutableInteractionSource, slim: Boolean = false) {
+private fun MiniButton(icon: ImageVector, tint: Color, label: String, onClick: () -> Unit, on: Boolean = false, interaction: MutableInteractionSource, slim: Boolean = false, up: Boolean = true) {
     // Flutter's VisualDensity.compact IconButton: a 40dp target, 20dp icon.
     // A toggle for screen readers ("Upvote, on").
     Box(
@@ -1216,11 +1270,11 @@ private fun MiniButton(icon: ImageVector, tint: Color, label: String, onClick: (
             .clip(CircleShape)
             .toggleable(value = on, interactionSource = interaction, indication = ripple(), role = Role.Switch) { onClick() },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, Modifier.size(if (slim) 17.dp else 20.dp), tint = tint) }
+    ) { Icon(icon, label, Modifier.size(if (slim) 17.dp else 20.dp).voteStretch(on, up), tint = tint) }
 }
 
 @Composable
-private fun CountChip(icon: ImageVector, label: String, onClick: () -> Unit, slim: Boolean = false) {
+private fun CountChip(icon: ImageVector, label: String, onClick: () -> Unit, slim: Boolean = false, description: String? = null) {
     val cs = MaterialTheme.colorScheme
     val press = remember { MutableInteractionSource() }
     Row(
@@ -1232,7 +1286,8 @@ private fun CountChip(icon: ImageVector, label: String, onClick: () -> Unit, sli
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (slim) 5.dp else 6.dp),
     ) {
-        Icon(icon, null, Modifier.size(if (slim) 16.dp else 18.dp), tint = cs.onSurfaceVariant)
+        // (TalkBack read the number alone.)
+        Icon(icon, description, Modifier.size(if (slim) 16.dp else 18.dp), tint = cs.onSurfaceVariant)
         Text(label, color = cs.onSurfaceVariant, fontSize = if (slim) 13.sp else TextUnit.Unspecified)
     }
 }
@@ -1462,8 +1517,8 @@ private fun CalmActionGroup(live: CalmLive, a: PostActions, withComments: Boolea
     val up = live.likes == true
     val down = live.likes == false
     val buttons = buildList {
-        add(CalmButton(Icons.Rounded.ArrowUpward, compactNumber(live.score), "Upvote", if (up) votes.up else null, { a.vote(1) }, labelTint = if (down) votes.down else null))
-        add(CalmButton(Icons.Rounded.ArrowDownward, null, "Downvote", if (down) votes.down else null, { a.vote(-1) }))
+        add(CalmButton(Icons.Rounded.ArrowUpward, compactNumber(live.score), "Upvote", if (up) votes.up else null, { a.vote(1) }, labelTint = if (down) votes.down else null, vote = 1))
+        add(CalmButton(Icons.Rounded.ArrowDownward, null, "Downvote", if (down) votes.down else null, { a.vote(-1) }, vote = -1))
         if (withComments) add(CalmButton(Icons.Outlined.Chat, compactNumber(live.numComments), null, null, a::openDetail))
     }
     CalmButtonGroup(buttons)
@@ -1499,6 +1554,8 @@ private class CalmButton(
     val tint: Color?,
     val onClick: () -> Unit,
     val labelTint: Color? = null,
+    /** 1 / -1: a vote arrow, which stretches when cast (#515). */
+    val vote: Int = 0,
 )
 
 /** M3 Expressive connected button group: 40dp, outer corners round, inner 6dp, 3dp apart. */
@@ -1523,7 +1580,7 @@ private fun CalmButtonGroup(buttons: List<CalmButton>) {
                     .padding(start = if (i == 0) 14.dp else 12.dp, end = if (i == buttons.lastIndex) 14.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(b.icon, null, Modifier.size(19.dp), tint = fg)
+                Icon(b.icon, null, Modifier.size(19.dp).then(if (b.vote != 0) Modifier.voteStretch(b.tint != null, b.vote > 0) else Modifier), tint = fg)
                 if (b.label != null) {
                     Spacer(Modifier.width(6.dp))
                     Text(b.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = b.labelTint ?: fg)
@@ -1580,7 +1637,7 @@ private fun CalmHeader(p: Post, a: PostActions, s: Settings) {
                     container = bg,
                     content = fg,
                     // Pressed as the circle it is, not a square (#463).
-                    modifier = Modifier.clip(CircleShape).clickable(onClick = a::openSubreddit),
+                    modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "open r/${p.subreddit}", onClick = a::openSubreddit),
                 )
                 if (s.postAvatars) {
                     val ring = if (LocalCalmOnCard.current) calmCardColor() else cs.surface
@@ -1679,7 +1736,7 @@ private fun CalmMedia(p: Post, a: PostActions, s: Settings, shape: androidx.comp
     if (p.type == PostType.LINK) {
         val img = cardImg(p, s) ?: p.thumbnailUrl
         val inApp = remember(p.url) { redditLinkLabel(p) }
-        Column(top.fillMaxWidth().clip(shape).background(calmControlColor()).clickable(onClick = a::openMedia)) {
+        Column(top.fillMaxWidth().clip(shape).background(calmControlColor()).clickable(onClickLabel = "Open media", onClick = a::openMedia)) {
             if (img != null) {
                 NsfwBlur(blur, blurredImageUrl = p.blurredPreviewUrl, revealKey = p.id, label = blurLabel(p, s), shape = RectangleShape) {
                     Box(Modifier.fillMaxWidth().aspectRatio(2f).background(cs.surfaceContainerHighest)) {
@@ -1730,7 +1787,7 @@ private fun CalmMedia(p: Post, a: PostActions, s: Settings, shape: androidx.comp
                     .mediaSource(p.id, shape)
                     .clip(shape)
                     .background(cs.surfaceContainerHighest)
-                    .clickable(onClick = a::openMedia),
+                    .clickable(onClickLabel = "Open media", onClick = a::openMedia),
             ) {
                 if (url != null) FeedImage(url, Modifier.fillMaxSize(), brokenIcon = true, standIn = p.previewMedUrl)
                 if (p.type == PostType.VIDEO || p.type == PostType.GIF) PlayBadge(Modifier.align(Alignment.Center))
@@ -1807,7 +1864,7 @@ fun CalmVoteGroup(
             "Upvote",
             onUp,
         ) { fg ->
-            Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(iconSize), tint = fg)
+            Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(iconSize).voteStretch(up, true), tint = fg)
             Spacer(Modifier.width(4.dp))
             Text(compactNumber(score), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (down) votes.down else fg)
         }
@@ -1819,7 +1876,7 @@ fun CalmVoteGroup(
             hPad,
             "Downvote",
             onDown,
-        ) { fg -> Icon(Icons.Rounded.ArrowDownward, null, Modifier.size(iconSize), tint = fg) }
+        ) { fg -> Icon(Icons.Rounded.ArrowDownward, null, Modifier.size(iconSize).voteStretch(down, false), tint = fg) }
     }
 }
 
@@ -2164,7 +2221,7 @@ private fun CompactActions(p: Post, a: PostActions) {
     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         VotePill(live.score, live.likes, onUp = { a.vote(1) }, onDown = { a.vote(-1) })
         Spacer(Modifier.width(8.dp))
-        CountChip(Icons.Outlined.Chat, compactNumber(live.numComments), onClick = a::openDetail)
+        CountChip(Icons.Outlined.Chat, compactNumber(live.numComments), onClick = a::openDetail, description = "Comments")
         Spacer(Modifier.weight(1f))
         CalmGhost(
             if (live.saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -2236,7 +2293,7 @@ private fun RoundVote(icon: ImageVector, label: String, on: Boolean, color: Colo
             .toggleable(value = on, role = Role.Switch) { onClick() }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(18.dp), tint = if (on) onVoteColor(color) else cs.onSurfaceVariant) }
+    ) { Icon(icon, null, Modifier.size(18.dp).voteStretch(on, icon == Icons.Rounded.ArrowUpward), tint = if (on) onVoteColor(color) else cs.onSurfaceVariant) }
 }
 
 /**

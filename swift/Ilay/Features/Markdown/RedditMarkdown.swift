@@ -19,6 +19,9 @@ struct RedditMarkdown: View {
     var maxLines: Int? = nil
     var selectable = false
     var onLinkClick: ((String) -> Void)? = nil
+    /// With `selectable`: a long press opens the text to select from, with "Quote" in the
+    /// selection's menu, handed the selected text (#337).
+    var onQuote: ((String) -> Void)? = nil
 
     /// Follows Dynamic Type, which `Settings.textScale` drives (see `ilayTheme`).
     @ScaledMetric(relativeTo: .body) private var dynamicScale: CGFloat = 1
@@ -39,7 +42,17 @@ struct RedditMarkdown: View {
     }
 
     var body: some View {
-        if selectable {
+        if selectable, let onQuote {
+            // Android adds Quote to the selection's own menu. Here a text's selection is the
+            // whole paragraph and its menu can't be added to, so a long press opens the text
+            // in the sheet a comment's "Select text" does, where a part of it can be quoted.
+            styled
+                .contentShape(.rect)
+                .onLongPressGesture {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showSelectText(text, onQuote: onQuote)
+                }
+        } else if selectable {
             styled.textSelection(.enabled)
         } else {
             styled
@@ -50,7 +63,11 @@ struct RedditMarkdown: View {
         let size = fontSize * dynamicScale
         return Group {
             if let doc = document {
-                content(doc, size: size)
+                if doc.spoilerCount > 0 {
+                    content(doc, size: size).textRenderer(SpoilerRenderer())
+                } else {
+                    content(doc, size: size)
+                }
             } else {
                 // A long body's first frame: its raw text, about the right height.
                 Text(verbatim: text)
@@ -107,8 +124,47 @@ enum MdMetrics {
     /// Opaque: with a translucent colour the text would show through its own background.
     static let spoilerHidden = Color(uiColor: .systemGray)
     static let spoilerRevealed = Color(uiColor: .tertiarySystemFill)
+    static let spoilerCorner: CGFloat = 5
     /// Downsample size of inline images: the widest iPhone screen, in pixels.
     static let imagePixels = 1320
+}
+
+/// Marks a spoiler's text for `SpoilerRenderer`.
+private struct SpoilerBox: TextAttribute {
+    let hidden: Bool
+}
+
+/// Marks a link's text, so `MdText` can find where it is drawn.
+private struct LinkRun: TextAttribute {
+    let href: String
+}
+
+/// Spoilers as one rounded box per line they cover (#517): solid, with the text left
+/// out, until tapped; a light tint once shown. Only set on a text that has spoilers.
+private struct SpoilerRenderer: TextRenderer {
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        for line in layout {
+            // A spoiler split into runs (a bold word, a link) is one box.
+            var boxes: [(rect: CGRect, hidden: Bool)] = []
+            for run in line {
+                guard let box = run[SpoilerBox.self] else { continue }
+                let r = run.typographicBounds.rect
+                if let last = boxes.last, last.hidden == box.hidden,
+                   abs(last.rect.maxX - r.minX) < 1 || abs(r.maxX - last.rect.minX) < 1 {
+                    boxes[boxes.count - 1].rect = last.rect.union(r)
+                } else {
+                    boxes.append((r, box.hidden))
+                }
+            }
+            for b in boxes {
+                ctx.fill(
+                    Path(roundedRect: b.rect.insetBy(dx: -1, dy: 0), cornerRadius: MdMetrics.spoilerCorner),
+                    with: .color(b.hidden ? MdMetrics.spoilerHidden : MdMetrics.spoilerRevealed)
+                )
+            }
+            for run in line where run[SpoilerBox.self]?.hidden != true { ctx.draw(run) }
+        }
+    }
 }
 
 /// What a tap on a run means, carried in its link. A real destination can be
@@ -148,6 +204,10 @@ private struct MdContext {
 
     /// `size`/`weight` are set for a run only where they differ from the view's font,
     /// which keeps a plain run's attributes empty.
+    func linked(_ inlines: [MdInline], size runSize: CGFloat? = nil, weight: Font.Weight? = nil) -> MdText {
+        MdText(text: text(inlines, size: runSize, weight: weight), hasLinks: inlines.contains { $0.link != nil })
+    }
+
     func text(_ inlines: [MdInline], size runSize: CGFloat? = nil, weight: Font.Weight? = nil) -> Text {
         if inlines.count == 1, runSize == nil, weight == nil, let only = inlines.first,
            only.style.isEmpty, only.link == nil, only.spoiler < 0 {
@@ -158,10 +218,31 @@ private struct MdContext {
         let key = MdTextKey(MdTextKey.Fields(
             inlines: inlines, size: size, runSize: runSize, weight: weight, revealed: revealed
         ))
-        if let hit = Self.built.object(forKey: key) { return Text(hit.text) }
+        if let hit = Self.built.object(forKey: key) { return hit.text }
         let base = runSize ?? size
+        // A spoiler is its own Text carrying `SpoilerBox`, so `SpoilerRenderer` can find it,
+        // and a link one carrying `LinkRun`, for `MdText`; the rest is joined into plain
+        // stretches between them.
+        var parts: [Text] = []
         var out = AttributedString()
+        var outSpoiler = -1
+        var outLink: String?
+        func flush() {
+            guard !out.characters.isEmpty else { return }
+            var t = Text(out)
+            if outSpoiler >= 0 { t = t.customAttribute(SpoilerBox(hidden: !revealed.contains(outSpoiler))) }
+            if let outLink { t = t.customAttribute(LinkRun(href: outLink)) }
+            parts.append(t)
+            out = AttributedString()
+        }
         for r in inlines {
+            // A hidden spoiler's tap reveals it: no link yet.
+            let link = r.spoiler >= 0 && !revealed.contains(r.spoiler) ? nil : r.link
+            if r.spoiler != outSpoiler || link != outLink {
+                flush()
+                outSpoiler = r.spoiler
+                outLink = link
+            }
             var run = AttributedString(r.text)
             if !r.style.isEmpty || runSize != nil || weight != nil {
                 let scale: CGFloat = r.has(.sup) ? 0.75 : r.has(.code) ? 0.9 : 1
@@ -177,18 +258,18 @@ private struct MdContext {
                 if r.has(.sup) { run.baselineOffset = base * 0.35 }
             }
             if r.spoiler >= 0, !revealed.contains(r.spoiler) {
-                // Same colour for text and background: a solid block until tapped.
-                run.foregroundColor = MdMetrics.spoilerHidden
-                run.backgroundColor = MdMetrics.spoilerHidden
+                // SpoilerRenderer draws its box and leaves its glyphs out, emojis
+                // included (a text colour doesn't hide those, #517).
                 run.link = MdAction.reveal(r.spoiler).url
-            } else {
-                if r.spoiler >= 0 { run.backgroundColor = MdMetrics.spoilerRevealed }
-                if let href = r.link { run.link = MdAction.link(href).url }
+            } else if let href = r.link {
+                run.link = MdAction.link(href).url
             }
             out.append(run)
         }
-        Self.built.setObject(MdTextKey.Built(out), forKey: key)
-        return Text(out)
+        flush()
+        let text = parts.dropFirst().reduce(parts.first ?? Text(verbatim: "")) { Text("\($0)\($1)") }
+        Self.built.setObject(MdTextKey.Built(text), forKey: key)
+        return text
     }
 
     /// Built paragraphs, by everything that goes into them. The colours are dynamic
@@ -206,6 +287,133 @@ private struct MdContext {
     }
 }
 
+/// A block's text. On a link the press is the link's own (#451): a tap opens it as
+/// before, a long press offers Copy / Share / Open in browser (the address is often
+/// hidden behind its words) instead of the row's menu or a text selection. The text's
+/// layout says where its links are drawn; a text without links is left as it is.
+private struct MdText: View {
+    let text: Text
+    let hasLinks: Bool
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if hasLinks {
+            text.overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                GeometryReader { geo in
+                    let areas = Self.areas(layouts, geo)
+                    ForEach(areas.indices, id: \.self) { i in
+                        MdLinkArea(href: areas[i].href) {
+                            if let target = MdAction.link(areas[i].href).url { openURL(target) }
+                        }
+                        .frame(width: areas[i].rect.width, height: areas[i].rect.height)
+                        .position(x: areas[i].rect.midX, y: areas[i].rect.midY)
+                    }
+                }
+            }
+        } else {
+            text
+        }
+    }
+
+    /// Each link's box on each line it covers; a link split into runs (a bold word) is one box.
+    private static func areas(_ layouts: Text.LayoutKey.Value, _ geo: GeometryProxy) -> [(rect: CGRect, href: String)] {
+        var out: [(rect: CGRect, href: String)] = []
+        for anchored in layouts {
+            let origin = geo[anchored.origin]
+            for line in anchored.layout {
+                for run in line {
+                    guard let link = run[LinkRun.self] else { continue }
+                    let r = run.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+                    if let last = out.last, last.href == link.href, last.rect.maxY > r.minY, r.maxY > last.rect.minY,
+                       abs(last.rect.maxX - r.minX) < 1 || abs(r.maxX - last.rect.minX) < 1 {
+                        out[out.count - 1].rect = last.rect.union(r)
+                    } else {
+                        out.append((r, link.href))
+                    }
+                }
+            }
+        }
+        return out
+    }
+}
+
+/// A link's box over its text, taking its tap and its long press. A UIKit view, so the
+/// press can be kept from what's around it: the thread's list asks for it by class too.
+private struct MdLinkArea: UIViewRepresentable {
+    let href: String
+    let onTap: () -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var href = ""
+        var onTap: () -> Void = {}
+
+        @objc func tapped() { onTap() }
+
+        @objc func held(_ press: UILongPressGestureRecognizer) {
+            guard press.state == .began else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showLinkActionsSheet(href)
+        }
+
+        /// Everything else under the finger (the row's tap to collapse, its menu, a text
+        /// selection) waits for these two, and doesn't happen once one of them has.
+        /// A scroll starting on the link: let it go.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view !== gestureRecognizer.view && !(other is UIPanGestureRecognizer)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MdLinkAreaView {
+        let view = MdLinkAreaView()
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held))
+        for recognizer in [tap, press] {
+            recognizer.delegate = context.coordinator
+            view.addGestureRecognizer(recognizer)
+        }
+        return view
+    }
+
+    func updateUIView(_ view: MdLinkAreaView, context: Context) {
+        context.coordinator.href = href
+        context.coordinator.onTap = onTap
+    }
+}
+
+/// `MdLinkArea`'s view: a long press on it is the link's, not its row's.
+final class MdLinkAreaView: UIView {}
+
+/// A link's long press in a post or comment (#451): its address, and Copy / Share / Open in browser.
+/// (Kotlin's is in PostSheets.kt.)
+@MainActor func showLinkActionsSheet(_ href: String) {
+    // Reddit's own relative links (/r/…, /u/…) as the full address.
+    let url = href.hasPrefix("/") ? "https://www.reddit.com\(href)" : href
+    Task {
+        // After the sheet has gone: sharing opens a sheet of its own.
+        let pick: Int? = await Overlays.show(detents: [.medium]) { done in
+            List {
+                Section {
+                    Button { done(0) } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                    Button { done(1) } label: { Label("Share link", systemImage: "square.and.arrow.up") }
+                    Button { done(2) } label: { Label("Open in browser", systemImage: "safari") }
+                } header: {
+                    Text(verbatim: url).lineLimit(3).textCase(nil)
+                }
+            }
+            .foregroundStyle(.primary)
+        }
+        switch pick {
+        case 0: copyToClipboard(url)
+        case 1: app.navigator.share(url)
+        case 2: app.navigator.openInBrowser(url)
+        default: break
+        }
+    }
+}
+
 /// NSCache wants object keys: this one compares by its fields.
 private final class MdTextKey: NSObject {
     struct Fields: Hashable {
@@ -217,8 +425,8 @@ private final class MdTextKey: NSObject {
     }
 
     final class Built {
-        let text: AttributedString
-        init(_ text: AttributedString) { self.text = text }
+        let text: Text
+        init(_ text: Text) { self.text = text }
     }
 
     let fields: Fields
@@ -251,10 +459,10 @@ private struct MdBlockView: View {
     var body: some View {
         switch block {
         case .paragraph(let inlines):
-            context.text(inlines)
+            context.linked(inlines)
         case .heading(let level, let inlines):
             let size = context.size * MdMetrics.headingScale[min(max(level - 1, 0), 5)]
-            context.text(inlines, size: size, weight: .semibold)
+            context.linked(inlines, size: size, weight: .semibold)
                 .accessibilityAddTraits(.isHeader)
         case .quote(let blocks):
             // Reddit-style blockquote: leading accent bar + subtle background,
@@ -340,7 +548,7 @@ private struct MdTable: View {
 
     private func cell(_ inlines: [MdInline], column: Int, isHeader: Bool) -> some View {
         let a = column < align.count ? align[column] : -1
-        return context.text(inlines, weight: isHeader ? .bold : nil)
+        return context.linked(inlines, weight: isHeader ? .bold : nil)
             .fixedSize()
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

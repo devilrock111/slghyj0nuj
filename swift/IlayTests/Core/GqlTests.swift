@@ -136,16 +136,16 @@ final class GqlCommentsTests: XCTestCase {
         XCTAssertEqual(md.trimmedEnd, "😀 **wow ok**")
     }
 
-    func testAuthorIconsComeFromTheForestByLowercasedName() {
+    func testCommentsCarryTheirAuthorsAccountIdForThePictureLookup() {
+        // #501: AuthorAvatars asks for pictures by account id, with the website sign-in too.
         let forest = json(#"""
         [
-          {"depth":0,"node":{"authorInfo":{"name":"Alice","iconSmall":{"url":"https://a/1.png"}}}},
-          {"depth":1,"node":{"authorInfo":{"name":"bob","iconSmall":null}}},
-          {"depth":1,"more":{"count":3,"cursor":"c"}},
-          {"depth":0,"node":{"__typename":"DeletedComment"}}
+          {"depth":0,"node":{"__typename":"Comment","id":"t1_a","authorInfo":{"id":"t2_alice","name":"Alice"},"content":{"markdown":"Hi"}}},
+          {"depth":0,"node":{"__typename":"Comment","id":"t1_b","authorInfo":{"name":"bob"},"content":{"markdown":"Yo"}}}
         ]
         """#).arr()!
-        XCTAssertEqual(gqlAuthorIcons(forest), ["alice": "https://a/1.png"])
+        let flat = gqlCommentThings(forest, "t3_abc").map { Comment.fromChild($0, 0) }
+        XCTAssertEqual(flat.map(\.authorFullname), ["t2_alice", ""])
     }
 }
 
@@ -202,6 +202,17 @@ final class GqlSearchTests: XCTestCase {
         XCTAssertEqual(gqlAuthorIcon(json(#"{"snoovatarIcon":{"url":"https://a/s.png"}}"#)), "https://a/s.png")
         XCTAssertNil(gqlAuthorIcon(json(#"{"iconSmall":null}"#)))
         XCTAssertNil(gqlAuthorIcon(nil))
+    }
+
+    func testAPollComesWithItsOptionsCountsOnceShownAndYourPick() {
+        // #505: search results (GraphQL) showed a poll's title and text but no options.
+        let open = Post.fromData(.object(gqlPostData(node(#""poll":{"options":[{"id":"1","text":"Yes","voteCount":null},{"id":"2","text":"No","voteCount":null}],"selectedOptionId":null}"#))))
+        XCTAssertEqual(open.pollOptions, ["Yes", "No"])
+        XCTAssertEqual(open.pollVotes, [])
+        XCTAssertNil(open.pollChoice)
+        let voted = Post.fromData(.object(gqlPostData(node(#""poll":{"options":[{"id":"1","text":"Yes","voteCount":3},{"id":"2","text":"No","voteCount":5}],"selectedOptionId":"2"}"#))))
+        XCTAssertEqual(voted.pollVotes, [3, 5])
+        XCTAssertEqual(voted.pollChoice, 1)
     }
 
     func testAGalleryKeepsEveryImage() {

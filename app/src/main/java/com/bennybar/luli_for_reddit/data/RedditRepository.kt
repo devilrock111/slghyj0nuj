@@ -6,6 +6,8 @@ import com.bennybar.luli_for_reddit.model.UserFlairChoice
 import android.net.Uri
 import com.bennybar.luli_for_reddit.app
 import com.bennybar.luli_for_reddit.core.arr
+import com.bennybar.luli_for_reddit.core.bool
+import com.bennybar.luli_for_reddit.core.double
 import com.bennybar.luli_for_reddit.core.get
 import com.bennybar.luli_for_reddit.core.isTrue
 import com.bennybar.luli_for_reddit.core.net.Http
@@ -80,6 +82,9 @@ private val POPULAR_SUBS_FIELDS = setOf(
 
 /** An uploaded media asset: its public S3 url and Reddit asset id (= media_id). */
 data class MediaAsset(val url: String, val assetId: String)
+
+/** A suspended account's end of suspension, in epoch seconds (null: permanent), #500. */
+data class Suspension(val endsAtSeconds: Double?)
 
 /**
  * Every Reddit endpoint the app uses. Parsing mirrors the Flutter build
@@ -250,12 +255,18 @@ class RedditRepository(val client: RedditClient) {
             // Reddit's app loads a feed page as post ids, then the posts by id
             // (its page sizes: 6 first, then 24).
             var cursor = after
+            // The website's Home feed under Best mixes in recommended posts from communities
+            // you haven't joined; Best keeps to the ones you have, as with the API (#499).
+            // Unknown subscriptions keep the feed as it comes.
+            val joined = if (subreddit == null && sort == PostSort.BEST) {
+                runCatching { getSubscribedSubreddits() }.getOrNull()?.map { it.name.lowercase() }?.toSet()?.takeIf { it.isNotEmpty() }
+            } else null
             // PostsByIds drops removed posts, so a page can come back empty
             // while the feed goes on: skip ahead a few pages, not end it there.
             for (i in 0 until 5) {
                 val (operation, hash, vars) = gqlFeedQuery(subreddit, sort, time, cursor) ?: throw RedditApiException(403)
                 val ids = gqlFeedPostIds(client.gql(operation, hash, vars))
-                val posts = getPostsByIds(ids)
+                val posts = getPostsByIds(ids).let { all -> if (joined == null) all else all.filter { it.subreddit.lowercase() in joined } }
                 cursor = ids.lastOrNull()
                 if (posts.isNotEmpty() || cursor == null) return@orGql Listing(posts, cursor)
             }
@@ -273,9 +284,10 @@ class RedditRepository(val client: RedditClient) {
         sort: PostSort = PostSort.BEST,
         time: TopTime = TopTime.DAY,
         limit: Int = 25,
+        maxAgeMillis: Long? = null,
     ): Listing<Post>? {
         val base = if (subreddit == null) "" else "/r/$subreddit"
-        val json = client.cached("$base/${sort.path}", postsQuery(sort, time, null, limit, srDetail = !isOneCommunity(subreddit))) ?: return null
+        val json = client.cached("$base/${sort.path}", postsQuery(sort, time, null, limit, srDetail = !isOneCommunity(subreddit)), maxAgeMillis) ?: return null
         val listing = parse { parsePostListing(json, fromCache = true) }
         return listing.takeIf { it.items.isNotEmpty() }
     }
@@ -547,7 +559,11 @@ class RedditRepository(val client: RedditClient) {
         subsCache = null
         subsLoading = null // one in flight was for before
         subsCacheAt = 0
+        subsGeneration++
     }
+
+    // Bumped by clearSubsCache: a load that started before it is the account before's.
+    @Volatile private var subsGeneration = 0
 
     /** The subscriptions loaded last (Explore loads them), without asking Reddit; null before. */
     val loadedSubscriptions: List<Subreddit>? get() = subsCache
@@ -569,6 +585,7 @@ class RedditRepository(val client: RedditClient) {
     private var subsLoading: kotlinx.coroutines.Deferred<List<Subreddit>>? = null
 
     private suspend fun loadSubscriptions(): List<Subreddit> {
+        val generation = subsGeneration
         val result = mutableListOf<Subreddit>()
         var after: String? = null
         // Reddit caps at 100/page; loop a few pages for heavy subscribers.
@@ -583,8 +600,10 @@ class RedditRepository(val client: RedditClient) {
         val web = client.isWebMode()
         for (s in result) SubredditIcons.remember(s.name, if (web) s.iconUrl?.substringBefore("?") else s.iconUrl, overwrite = false)
         result.sortWith(compareBy<Subreddit> { !it.userHasFavorited }.thenBy { it.name.lowercase() })
-        subsCache = result
-        subsCacheAt = System.currentTimeMillis()
+        if (generation == subsGeneration) {
+            subsCache = result
+            subsCacheAt = System.currentTimeMillis()
+        }
         return result
     }
 
@@ -631,29 +650,12 @@ class RedditRepository(val client: RedditClient) {
      * Reddit's own answer, not the edge's page.
      */
     /**
-     * Commenters' profile pictures (#133), lowercased name → url, from the first page of
-     * the thread's GraphQL comment forest (the .json comments carry none). Website
-     * sign-in only.
-     */
-    /**
      * Users' profile pictures by account id (t2_…), up to 100 a request (#185): lowercased
-     * name → picture. With an API key, where comments come without them.
+     * name → picture. On the API host with either sign-in: www answers 404 (#501).
      */
     suspend fun getUserIcons(ids: List<String>): Map<String, String> {
-        val json = client.get("/api/user_data_by_account_ids", linkedMapOf("ids" to ids.joinToString(",")))
+        val json = client.getApi("/api/user_data_by_account_ids", linkedMapOf("ids" to ids.joinToString(",")))
         return parseUserIcons(json)
-    }
-
-    /**
-     * One page of a thread's GraphQL comment forest (about 25 comments, the rest folded
-     * into "more" entries): its commenters' pictures, and the cursor of the page after
-     * (the top-level "more"), if any.
-     */
-    suspend fun getCommentAvatars(postId: String, sort: String, after: String? = null): Pair<Map<String, String>, String?> {
-        val data = client.gql("PostComments", GQL_POST_COMMENTS, postCommentsVariables("t3_$postId", sort, null, after))
-        val trees = data["postInfoById"]["commentForest"]["trees"].arr() ?: emptyList()
-        val next = trees.lastOrNull { it["more"] is kotlinx.serialization.json.JsonObject && (it["depth"].int() ?: 0) == 0 }?.get("more")?.get("cursor").str()
-        return gqlAuthorIcons(trees) to next
     }
 
     // Kinds of request ([orGql]'s kind) whose REST form Reddit refused with the
@@ -753,6 +755,15 @@ class RedditRepository(val client: RedditClient) {
         // no author, body or timestamp. Fill those in from what was sent, or
         // the new comment shows up blank (it looked like the reply vanished).
         if (c.body.isNotEmpty() && c.author != "[deleted]") return c
+        // The comment as Reddit has it, by its id: your flair in the community too, which
+        // the filled-in copy below can't know (#521).
+        try {
+            val info = client.getApi("/api/info", mapOf("id" to c.fullname))["data"]["children"][0]
+            if (info != null) Comment.fromChild(info, depth).takeIf { it.body.isNotEmpty() }?.let { return it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
         return c.copy(
             author = app.session.username,
             body = text,
@@ -1053,6 +1064,17 @@ class RedditRepository(val client: RedditClient) {
         return SubredditRule.listFrom(client.get("/r/$subreddit/about/rules")).also { reportRulesCache[key] = it }
     }
 
+    /**
+     * Your account's suspension (#500): null when it isn't suspended, else when it ends
+     * (epoch seconds; null when Reddit gives no end, a permanent suspension).
+     */
+    suspend fun getSuspension(): Suspension? {
+        val json = client.get(if (client.isWebMode()) "/api/me.json" else "/api/v1/me")
+        val me = json["data"].obj() ?: json
+        if (me["is_suspended"].bool() != true) return null
+        return Suspension(me["suspension_expiration_utc"].double())
+    }
+
     /** Reports a user to Reddit's admins (#221). */
     suspend fun reportUser(username: String, reason: String) {
         client.post("/api/report_user", mapOf("user" to username, "reason" to reason))
@@ -1127,14 +1149,17 @@ class RedditRepository(val client: RedditClient) {
         return UserFlairSelector(currentText = currentText, currentId = currentId, choices = choices, current = current)
     }
 
-    /** Sets your user flair in [subreddit] ([choice] null: no flair). [text]: your words, for an editable choice. */
+    /**
+     * Sets your user flair in [subreddit] ([choice] null: no flair). [text]: your words, for an editable choice.
+     * On the API host: with the website sign-in, www answers this with "page not found" (#510).
+     */
     suspend fun setUserFlair(subreddit: String, username: String, choice: UserFlairChoice?, text: String?) {
         val data = linkedMapOf<String, Any?>("api_type" to "json", "name" to username)
         if (choice != null) {
             data["flair_template_id"] = choice.id
             if (choice.editable && text != null) data["text"] = text
         }
-        throwIfErrors(client.post("/r/$subreddit/api/selectflair", data))
+        throwIfErrors(client.postApi("/r/$subreddit/api/selectflair", data))
     }
 
     /** The post flairs you can pick in [subreddit] (v2: with colours, emoji and editable text; ".json" as for user flair). */
@@ -1151,9 +1176,9 @@ class RedditRepository(val client: RedditClient) {
         if (e.statusCode == 403 || e.statusCode == 404) emptyList() else throw e
     }
 
-    /** Sets the flair of your post [postFullname] in [subreddit] ([flair] null: no flair; its text is yours for an editable one). */
+    /** Sets the flair of your post [postFullname] in [subreddit] ([flair] null: no flair; its text is yours for an editable one). API host, as [setUserFlair]. */
     suspend fun setPostFlair(subreddit: String, postFullname: String, flair: Flair?) {
-        throwIfErrors(client.post("/r/$subreddit/api/selectflair", postFlairForm(postFullname, flair)))
+        throwIfErrors(client.postApi("/r/$subreddit/api/selectflair", postFlairForm(postFullname, flair)))
     }
 
     // --- Gallery & video submission ---
