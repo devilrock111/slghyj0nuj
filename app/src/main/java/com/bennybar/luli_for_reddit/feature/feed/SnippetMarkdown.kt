@@ -63,3 +63,40 @@ private fun AnnotatedString.Builder.inline(s: String, spoiler: Color, revealSpoi
                         // Transparent text, not the cover's colour: colour emojis ignore a text colour, not its alpha (#517).
                         withStyle(SpanStyle(color = Color.Transparent, background = spoiler)) { inline(s.substring(i + 2, end), spoiler, revealSpoilers) }
                     }
+                    i = end + 2; continue
+                }
+            }
+            s.startsWith("**", i) || s.startsWith("__", i) || s.startsWith("~~", i) -> {
+                val token = s.substring(i, i + 2)
+                val end = closing(token, i + 2)
+                if (end > 0) {
+                    val style = if (token == "~~") SpanStyle(textDecoration = TextDecoration.LineThrough) else SpanStyle(fontWeight = FontWeight.Bold)
+                    withStyle(style) { inline(s.substring(i + 2, end), spoiler, revealSpoilers) }
+                    i = end + 2; continue
+                }
+            }
+            c == '`' -> {
+                val end = s.indexOf('`', i + 1)
+                if (end > i + 1) {
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(s.substring(i + 1, end)) }
+                    i = end + 1; continue
+                }
+            }
+            // _italic_ only between words' edges, so snake_case stays as typed.
+            c == '*' || (c == '_' && (i == 0 || !s[i - 1].isLetterOrDigit())) -> {
+                val end = closing(c.toString(), i + 1)
+                if (end > 0 && (c == '*' || end + 1 >= s.length || !s[end + 1].isLetterOrDigit())) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inline(s.substring(i + 1, end), spoiler, revealSpoilers) }
+                    i = end + 1; continue
+                }
+            }
+            c == '[' -> {
+                val mid = s.indexOf("](", i + 1)
+                val end = if (mid > i) s.indexOf(')', mid + 2) else -1
+                if (end > 0) { inline(s.substring(i + 1, mid), spoiler, revealSpoilers); i = end + 1; continue }
+            }
+        }
+        append(c)
+        i++
+    }
+}
