@@ -72,6 +72,8 @@ class SettingsStore(private val p: Prefs) {
             darkSeedColor = p.getLong("darkSeedColor")?.and(0xFFFFFFFFL) ?: d.darkSeedColor,
             blurNsfw = b("blurNsfw", d.blurNsfw),
             blurNsfwInCommunities = b("blurNsfwInCommunities", d.blurNsfwInCommunities),
+            miniThumbDirectFullscreen = b("miniThumbDirectFullscreen", d.miniThumbDirectFullscreen),
+            forceShowHidden = b("forceShowHidden", d.forceShowHidden),
             defaultSort = idx(PostSort.entries.toTypedArray(), "defaultSort", d.defaultSort),
             subredditSorts = p.getStringList("subredditSorts").orEmpty().mapNotNull { row ->
                 val parts = row.split('|')
@@ -236,6 +238,8 @@ class SettingsStore(private val p: Prefs) {
     }
     fun setBlurNsfw(v: Boolean) { p.setBool("blurNsfw", v); set { it.copy(blurNsfw = v) } }
     fun setBlurNsfwInCommunities(v: Boolean) { p.setBool("blurNsfwInCommunities", v); set { it.copy(blurNsfwInCommunities = v) } }
+    fun setMiniThumbDirectFullscreen(v: Boolean) { p.setBool("miniThumbDirectFullscreen", v); set { it.copy(miniThumbDirectFullscreen = v) } }
+    fun setForceShowHidden(v: Boolean) { p.setBool("forceShowHidden", v); set { it.copy(forceShowHidden = v) } }
     fun setDefaultSort(v: PostSort) { p.setInt("defaultSort", v.ordinal); set { it.copy(defaultSort = v) } }
     /** [v] null: [name] goes back to following the default sort. */
     fun setSubredditSort(name: String, v: SubredditSort?) {

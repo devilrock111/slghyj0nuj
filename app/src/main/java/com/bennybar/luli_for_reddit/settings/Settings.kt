@@ -294,6 +294,8 @@ data class Settings(
     val darkSeedColor: Long = DEFAULT_SEED, // ARGB
     val blurNsfw: Boolean = true,
     val blurNsfwInCommunities: Boolean = true, // off: not while in a community marked NSFW (#535)
+    val miniThumbDirectFullscreen: Boolean = false,
+    val forceShowHidden: Boolean = false,
     val defaultSort: PostSort = PostSort.BEST,
     val subredditSorts: Map<String, SubredditSort> = emptyMap(), // by lowercase name; overrides defaultSort there
     val defaultCommentSort: String = "confidence", // reddit comment sort id

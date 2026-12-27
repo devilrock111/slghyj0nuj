@@ -60,8 +60,11 @@ data class ContentFilters(
     /**
      * Whether [p] is hidden. A filtered subreddit still shows on its own page
      * ([viewingSubreddit]) — the filter keeps it out of everything else.
+     * [showNsfw] (Settings › Show all hidden content) lifts only the
+     * Hide-NSFW part: NSFW posts show instead of being filtered out.
      */
-    fun hides(p: Post, viewingSubreddit: String? = null): Boolean = rule(p, viewingSubreddit) != null
+    fun hides(p: Post, viewingSubreddit: String? = null, showNsfw: Boolean = false): Boolean =
+        rule(p, viewingSubreddit, showNsfw = showNsfw) != null
 
     /**
      * The filter that hides [p], as (type, value): ("nsfw", ""), ("subreddit", name),
@@ -69,8 +72,8 @@ data class ContentFilters(
      * "N posts hidden" (#419), which says which filter hid what. [page]: on a community's or
      * custom feed's own page.
      */
-    fun rule(p: Post, viewingSubreddit: String? = null, page: Boolean = false): Pair<String, String>? {
-        if (p.over18 && (if (page) hidesNsfwInCommunities else hideNsfw)) return "nsfw" to ""
+    fun rule(p: Post, viewingSubreddit: String? = null, page: Boolean = false,  showNsfw: Boolean = false): Pair<String, String>? {
+        if (!showNsfw && p.over18 && (if (page) hidesNsfwInCommunities else hideNsfw)) return "nsfw" to ""
         // A blocked user's posts, as Reddit leaves them out (#453).
         if (blocked.isNotEmpty() && p.author.lowercase() in blocked) return "blocked" to p.author.lowercase()
         val sub = p.subreddit.lowercase()
