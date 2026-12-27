@@ -31,6 +31,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import com.bennybar.luli_for_reddit.model.UserFlair
 import com.bennybar.luli_for_reddit.feature.media.GalleryM3Carousel
 import com.bennybar.luli_for_reddit.feature.media.RevealedMedia
+import com.bennybar.luli_for_reddit.feature.media.blursNsfw
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -416,6 +417,15 @@ internal fun redditLinkLabel(p: Post): String? {
     return if (p.crosspostParent != null && route.subreddit != "_") "Crossposted from ${subredditName(route.subreddit)}" else "Reddit post"
 }
 
+/** [post] as its card shows it: translated once its ⋯ → Translate is done. */
+@Composable
+private fun rememberTranslated(post: Post): Post {
+    val flow = remember(post.id) { PostTranslations.state.map { it[post.id] }.distinctUntilChanged() }
+    @SuppressLint("StateFlowValueCalledInComposition")
+    val translation by flow.collectAsState(initial = PostTranslations.state.value[post.id])
+    return remember(post, translation) { translation?.applyTo(post) ?: post }
+}
+
 /** Whether [post] is in the local history (read). */
 @Composable
 fun rememberSeen(postId: String): State<Boolean> {
@@ -459,7 +469,8 @@ fun PostCard(listed: Post, modifier: Modifier = Modifier, swipeOverride: Pair<Sw
         // Only Home / For You can dismiss; elsewhere this side does nothing.
         SwipeAction.DISMISS -> if (dismissible) SwipeSpec(action.icon, cs.secondary) { dismissPost(post) } else null
         SwipeAction.HIDE_SUB -> if (frontpage) SwipeSpec(action.icon, cs.tertiary) { hideSubFromHome(post) } else null
-        SwipeAction.COLLAPSE, SwipeAction.TRANSLATE, SwipeAction.NONE -> null
+        SwipeAction.TRANSLATE -> SwipeSpec(action.icon, cs.secondary) { app.scope.launch { PostTranslations.toggle(post) } }
+        SwipeAction.COLLAPSE, SwipeAction.NONE -> null
     }
     // A screen can replace the swipe actions (Saved: both sides unsave).
     val startSpec = swipeOverride?.first ?: remember(settings.swipePostStart, actions, votes, cs, dismissible, frontpage) { swipe(settings.swipePostStart) }
@@ -492,14 +503,16 @@ fun PostCard(listed: Post, modifier: Modifier = Modifier, swipeOverride: Pair<Sw
                 null -> null
             }
             CompositionLocalProvider(LocalReadTextDim provides (dimRead && settings.dimReadTextOnly)) {
+                // The actions keep the post itself: sharing or replying isn't about its translation.
+                val shown = rememberTranslated(post)
                 when (settings.postDisplay) {
-                    PostDisplay.LARGE -> LargeCard(post, actions, settings, dim, glow)
-                    PostDisplay.CARD -> CardsCard(post, actions, settings, dim, glow)
-                    PostDisplay.MINI -> MiniCard(post, actions, settings, dim, glow)
-                    PostDisplay.CALM -> CalmCard(post, actions, settings, dim, glow)
-                    PostDisplay.CALM_CARDS -> CalmCardsCard(post, actions, settings, dim, glow)
-                    PostDisplay.COMPACT -> CompactCard(post, actions, settings, dim, glow)
-                    PostDisplay.COMPACT_CARDS -> CompactCardsCard(post, actions, settings, dim, glow)
+                    PostDisplay.LARGE -> LargeCard(shown, actions, settings, dim, glow)
+                    PostDisplay.CARD -> CardsCard(shown, actions, settings, dim, glow)
+                    PostDisplay.MINI -> MiniCard(shown, actions, settings, dim, glow)
+                    PostDisplay.CALM -> CalmCard(shown, actions, settings, dim, glow)
+                    PostDisplay.CALM_CARDS -> CalmCardsCard(shown, actions, settings, dim, glow)
+                    PostDisplay.COMPACT -> CompactCard(shown, actions, settings, dim, glow)
+                    PostDisplay.COMPACT_CARDS -> CompactCardsCard(shown, actions, settings, dim, glow)
                 }
             }
         }
@@ -677,8 +690,8 @@ private fun cardImg(p: Post, s: Settings): String? {
 /** The image URL a full-width card shows (shared with the list's prefetcher). */
 fun feedImageUrl(p: Post, s: Settings): String? = cardImg(p, s) ?: p.gallery.firstOrNull()?.url
 
-internal fun blurOf(p: Post, s: Settings) = !s.forceShowHidden && ((p.over18 && s.blurNsfw) || p.spoiler)
-internal fun blurLabel(p: Post, s: Settings) = if (p.over18 && s.blurNsfw) "NSFW" else "Spoiler"
+internal fun blurOf(p: Post, s: Settings) =!s.forceShowHidden && ( blursNsfw(p, s) || p.spoiler)
+internal fun blurLabel(p: Post, s: Settings) = if (blursNsfw(p, s)) "NSFW" else "Spoiler"
 
 /** Full-width media for the "Cards" layout, cover-cropped to [height]. */
 @Composable

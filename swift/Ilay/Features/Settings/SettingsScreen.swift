@@ -58,7 +58,7 @@ private let translateLanguages = [
 /// The main page's categories (#68), in groups: a section of the list, what's in it, its icon and colour.
 let settingsCategories: [[(title: String, subtitle: String, icon: String, color: Color)]] = [
     [
-        ("Feed", "Posts tab feed, For You, sort", "newspaper.fill", .blue),
+        ("Feed", "Home tab feed, For You, sort", "newspaper.fill", .blue),
         ("Read & hidden", "Read posts, history, filters, NSFW", "eye.slash.fill", .mint),
         ("Digest", "The day's notable posts from your communities", "list.star", .cyan),
     ],
@@ -76,7 +76,7 @@ let settingsCategories: [[(title: String, subtitle: String, icon: String, color:
     ],
     [
         ("Data & storage", "Recently visited, cache, backup", "internaldrive.fill", .gray),
-        ("Account", "Login, Giphy key, API usage, sign out", "person.badge.key.fill", .orange),
+        ("Account", "Login, app lock, API usage, sign out", "person.badge.key.fill", .orange),
     ],
     [("About", "Version, what's new, licenses", "info.circle.fill", .gray)],
 ]
@@ -99,7 +99,7 @@ private let settingsMoves: [String: (section: String, group: Int)] = [
     "Hide read posts": ("Read & hidden", 1), "Also in subreddits": ("Read & hidden", 1),
     "Mark read as you scroll": ("Read & hidden", 1), "Hide opened posts in \"For You\"": ("Read & hidden", 1),
     "Content filters": ("Read & hidden", 2), "Hide posts for": ("Read & hidden", 2),
-    "Hidden subreddits": ("Read & hidden", 2), "Hide NSFW posts": ("Read & hidden", 2),
+    "Hidden subreddits": ("Read & hidden", 2), "Hide NSFW posts": ("Read & hidden", 2), "Also in search": ("Read & hidden", 2), "Also in communities and custom feeds": ("Read & hidden", 2),
     // Appearance, by how much each changes a post: layout, colour,
     // text, then what the preview doesn't show (`appearanceGroups` heads each group).
     "Post display": ("Appearance", 0), "Thumbnail on the left": ("Appearance", 0), "Corner roundness": ("Appearance", 0), "Post text in feeds": ("Appearance", 0), "Gallery carousel": ("Appearance", 0),
@@ -225,7 +225,7 @@ struct SettingsCatalog {
         b.toggle("r/ and u/ before names", "Show \"r/pics\" and \"u/name\" on posts, comments and lists. Off: just \"pics\" and \"name\"", s.subredditPrefix, set: ctrl.setSubredditPrefix)
         b.picker("Default sort", value: s.defaultSort, options: PostSort.allCases.map { PickOption(value: $0, label: $0.label) }, set: ctrl.setDefaultSort)
         b.toggle(
-            "Posts tab shows r/all", "Instead of your frontpage, which Explore's All button opens then. For You, Blend and Reddit Home don't apply.",
+            "Home tab shows r/all", "Instead of your frontpage, which Explore's All button opens then. For You, Blend and Reddit Home don't apply.",
             s.postsTabAll, set: ctrl.setPostsTabAll
         )
         // Which feed the Posts tab shows: the same choice as the chips at its top, and
@@ -241,7 +241,7 @@ struct SettingsCatalog {
         }
         feedOptions.append(PickOption(value: "subs", label: "Subscriptions", subtitle: "Your subscriptions, sorted \(s.defaultSort.label)"))
         b.picker(
-            "Posts tab feed", s.postsTabAll ? "r/all, while Posts tab shows r/all is on" : nil,
+            "Home tab feed", s.postsTabAll ? "r/all, while Home tab shows r/all is on" : nil,
             value: feedNow, options: feedOptions
         ) { pick in
             if pick == feedNow { return }
@@ -644,8 +644,15 @@ struct SettingsCatalog {
         b.toggle("Open videos without controls", "Full-screen videos open showing just the video; tap it for the controls", s.viewerControlsHidden, set: ctrl.setViewerControlsHidden)
         b.toggle("Loop videos", "Full-screen videos start over at the end. Off: they stop, with a replay button. GIFs always loop", s.loopVideos, set: ctrl.setLoopVideos)
         b.toggle("Blur NSFW media", "Tap to reveal blurred images", s.blurNsfw, set: ctrl.setBlurNsfw)
+        if s.blurNsfw {
+            b.toggle("Also in NSFW communities", "Off: media isn't blurred while you're in a community marked NSFW", s.blurNsfwInCommunities, set: ctrl.setBlurNsfwInCommunities)
+        }
         // Content filters' switch, here too: beside the blur is where people look for it (#94).
-        b.toggle("Hide NSFW posts", "Remove them from feeds and search instead of blurring", app.contentFilters.value.hideNsfw, set: app.contentFilters.setHideNsfw)
+        b.toggle("Hide NSFW posts", "Remove them from feeds instead of blurring", app.contentFilters.value.hideNsfw, set: app.contentFilters.setHideNsfw)
+        if app.contentFilters.value.hideNsfw {
+            b.toggle("Also in search", "Hide NSFW posts and communities from search results too", app.contentFilters.value.hideNsfwInSearch, set: app.contentFilters.setHideNsfwInSearch)
+            b.toggle("Also in communities and custom feeds", "Hide NSFW posts on a community's or custom feed's own page too. Off: only in Home's feeds", app.contentFilters.value.hideNsfwInCommunities, set: app.contentFilters.setHideNsfwInCommunities)
+        }
         b.toggle("Data-saver thumbnails", "Load smaller preview images in feeds (faster, less data)", s.midResThumbnails, set: ctrl.setMidResThumbnails)
     }
 
@@ -971,6 +978,19 @@ struct SettingsCatalog {
                 .redditWeb(url: RedditWeb.settings, title: "Reddit settings")
             )
         }
+        let canLock = AppLock.shared.available
+        b.toggle(
+            "App lock",
+            canLock ? "Face ID, Touch ID or your passcode to open Ilay, and again after a minute away" : "Set a passcode on your iPhone first",
+            s.appLock, enabled: canLock || s.appLock,
+            // Turning it on asks once: it shows that unlocking works here.
+            set: { on in
+                Task {
+                    if on, await !AppLock.shared.authenticate("Turn on App lock") { return }
+                    app.settings.setAppLock(on)
+                }
+            }
+        )
         let prompts = prompts
         let giphySet = secure.giphyKey
         b.tile("Giphy API key", giphySet ? "Key set — tap to change or remove" : "Optional — enables the GIF picker") {
@@ -1397,7 +1417,7 @@ private struct SwipeSettingsPage: View {
 
     private func row(_ label: String, _ key: String, _ value: SwipeAction, forPosts: Bool) -> some View {
         let options = SwipeAction.allCases.filter {
-            forPosts ? $0 != .collapse && $0 != .translate : $0 != .hide && $0 != .dismiss && $0 != .hideSub
+            forPosts ? $0 != .collapse : $0 != .hide && $0 != .dismiss && $0 != .hideSub
         }
         return Picker(label, selection: Binding(get: { value }, set: { app.settings.setSwipeAction(key, $0) })) {
             ForEach(options, id: \.self) { action in

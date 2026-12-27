@@ -55,6 +55,44 @@ class Release(val version: String, val date: String, val highlights: List<String
  */
 val CHANGELOG = listOf(
     Release(
+        "2.0.207", "Dec 27, 2026",
+        listOf(
+            "New: swipe left in the Inbox to hide one of Reddit's notifications (on Reddit too), or to delete a conversation under Messages",
+            "New: Translate as a swipe on posts: Settings › Posts & comments › Customize swipes",
+            "Fixed: the pull to refresh indicator no longer shows over the divider on a profile",
+        ),
+    ),
+    Release(
+        "2.0.206", "Dec 27, 2026",
+        listOf(
+            "New: App lock (Settings › Account): your phone's fingerprint, face or PIN to open Ilay, and again after a minute away. Off by default",
+            "New: Translate in a post's ⋯ menu shows its title and text translated on the card, in any feed",
+            "The side bar's Inbox shows its unread count in a coloured badge, like the bottom bar",
+        ),
+    ),
+    Release(
+        "2.0.205", "Dec 27, 2026",
+        listOf(
+            "Hide NSFW posts can now spare the pages you open yourself: turn off \"Also in communities and custom feeds\" to hide them only in Home's feeds (#535)",
+            "Blur NSFW media can be turned off inside NSFW communities only (#535)",
+            "Pulling to refresh blurs the NSFW and spoiler media you had revealed again (#535)",
+            "Pulling to refresh in a community no longer cuts off the top of its banner (#532)",
+            "The folded floating button no longer shows a piece of its label (#533)",
+            "Going back to a user's page keeps its header as you left it (#529)",
+        ),
+    ),
+    Release(
+        "2.0.204", "Dec 26, 2026",
+        listOf(
+            "Best on the Frontpage, with the website sign-in, loads a proper batch of posts at a time instead of a few that trickle in (#531)",
+            "Going back from a post on a user's page returns to where you were in the list, not the top (#529)",
+            "A renamed custom feed shows its new name when you open it (#527)",
+            "The floating button opens and folds faster, with a bounce both ways (#528)",
+            "The first tab is called Home, and Saved is called Saved in the Profile menu (#530)",
+            "Hide NSFW posts has its own switch for search: turn off \"Also in search\" to hide them only in feeds (#471)",
+        ),
+    ),
+    Release(
         "2.0.203", "Dec 25, 2026",
         listOf(
             "Swiping back while a page is still opening goes back cleanly, without the two pages trading places (#525)",

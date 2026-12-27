@@ -71,6 +71,7 @@ class SettingsStore(private val p: Prefs) {
             darkPaletteStyle = idx(PaletteStyle.entries.toTypedArray(), "darkPaletteStyle", d.darkPaletteStyle),
             darkSeedColor = p.getLong("darkSeedColor")?.and(0xFFFFFFFFL) ?: d.darkSeedColor,
             blurNsfw = b("blurNsfw", d.blurNsfw),
+            blurNsfwInCommunities = b("blurNsfwInCommunities", d.blurNsfwInCommunities),
             miniThumbDirectFullscreen = b("miniThumbDirectFullscreen", d.miniThumbDirectFullscreen),
             forceShowHidden = b("forceShowHidden", d.forceShowHidden),
             defaultSort = idx(PostSort.entries.toTypedArray(), "defaultSort", d.defaultSort),
@@ -90,6 +91,7 @@ class SettingsStore(private val p: Prefs) {
             floatingChipsSolid = b("floatingChipsSolid", d.floatingChipsSolid),
             fullBarNewPost = b("fullBarNewPost", d.fullBarNewPost),
             trackHistory = b("trackHistory", d.trackHistory),
+            appLock = b("appLock", d.appLock),
             saveSearchHistory = b("saveSearchHistory", d.saveSearchHistory),
             showRecentlyVisited = b("showRecentlyVisited", d.showRecentlyVisited),
             newPostsPill = b("newPostsPill", d.newPostsPill),
@@ -235,6 +237,7 @@ class SettingsStore(private val p: Prefs) {
         setDarkSeedColor(argb)
     }
     fun setBlurNsfw(v: Boolean) { p.setBool("blurNsfw", v); set { it.copy(blurNsfw = v) } }
+    fun setBlurNsfwInCommunities(v: Boolean) { p.setBool("blurNsfwInCommunities", v); set { it.copy(blurNsfwInCommunities = v) } }
     fun setMiniThumbDirectFullscreen(v: Boolean) { p.setBool("miniThumbDirectFullscreen", v); set { it.copy(miniThumbDirectFullscreen = v) } }
     fun setForceShowHidden(v: Boolean) { p.setBool("forceShowHidden", v); set { it.copy(forceShowHidden = v) } }
     fun setDefaultSort(v: PostSort) { p.setInt("defaultSort", v.ordinal); set { it.copy(defaultSort = v) } }
@@ -255,6 +258,7 @@ class SettingsStore(private val p: Prefs) {
     fun setFloatingChipsSolid(v: Boolean) { p.setBool("floatingChipsSolid", v); set { it.copy(floatingChipsSolid = v) } }
     fun setFullBarNewPost(v: Boolean) { p.setBool("fullBarNewPost", v); set { it.copy(fullBarNewPost = v) } }
     fun setTrackHistory(v: Boolean) { p.setBool("trackHistory", v); set { it.copy(trackHistory = v) } }
+    fun setAppLock(v: Boolean) { p.setBool("appLock", v); set { it.copy(appLock = v) } }
     fun setSaveSearchHistory(v: Boolean) { p.setBool("saveSearchHistory", v); set { it.copy(saveSearchHistory = v) } }
     fun setNewPostsPill(v: Boolean) { p.setBool("newPostsPill", v); set { it.copy(newPostsPill = v) } }
     fun setShowRecentlyVisited(v: Boolean) { p.setBool("showRecentlyVisited", v); set { it.copy(showRecentlyVisited = v) } }

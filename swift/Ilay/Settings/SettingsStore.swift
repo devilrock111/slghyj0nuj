@@ -61,6 +61,7 @@ final class SettingsStore {
         s.separateDarkColors = b("separateDarkColors", s.separateDarkColors)
         s.darkSeedColor = p.getLong("darkSeedColor").map { $0 & 0xFFFF_FFFF } ?? s.darkSeedColor
         s.blurNsfw = b("blurNsfw", s.blurNsfw)
+        s.blurNsfwInCommunities = b("blurNsfwInCommunities", s.blurNsfwInCommunities)
         s.defaultSort = idx("defaultSort", s.defaultSort)
         for row in p.getStringList("subredditSorts") ?? [] {
             let parts = row.components(separatedBy: "|")
@@ -78,6 +79,7 @@ final class SettingsStore {
         s.floatingChips = b("floatingChips", s.floatingChips)
         s.fullBarNewPost = b("fullBarNewPost", s.fullBarNewPost)
         s.trackHistory = b("trackHistory", s.trackHistory)
+        s.appLock = b("appLock", s.appLock)
         s.saveSearchHistory = b("saveSearchHistory", s.saveSearchHistory)
         s.showRecentlyVisited = b("showRecentlyVisited", s.showRecentlyVisited)
         s.newPostsPill = b("newPostsPill", s.newPostsPill)
@@ -217,6 +219,7 @@ final class SettingsStore {
         setDarkSeedColor(argb)
     }
     func setBlurNsfw(_ v: Bool) { p.setBool("blurNsfw", v); set { $0.blurNsfw = v } }
+    func setBlurNsfwInCommunities(_ v: Bool) { p.setBool("blurNsfwInCommunities", v); set { $0.blurNsfwInCommunities = v } }
     func setDefaultSort(_ v: PostSort) { p.setInt("defaultSort", v.rawValue); set { $0.defaultSort = v } }
 
     /// [v] nil: [name] goes back to following the default sort.
@@ -236,6 +239,7 @@ final class SettingsStore {
     func setFloatingChips(_ v: Bool) { p.setBool("floatingChips", v); set { $0.floatingChips = v } }
     func setFullBarNewPost(_ v: Bool) { p.setBool("fullBarNewPost", v); set { $0.fullBarNewPost = v } }
     func setTrackHistory(_ v: Bool) { p.setBool("trackHistory", v); set { $0.trackHistory = v } }
+    func setAppLock(_ v: Bool) { p.setBool("appLock", v); set { $0.appLock = v } }
     func setSaveSearchHistory(_ v: Bool) { p.setBool("saveSearchHistory", v); set { $0.saveSearchHistory = v } }
     func setNewPostsPill(_ v: Bool) { p.setBool("newPostsPill", v); set { $0.newPostsPill = v } }
     func setShowRecentlyVisited(_ v: Bool) { p.setBool("showRecentlyVisited", v); set { $0.showRecentlyVisited = v } }

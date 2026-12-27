@@ -17,6 +17,10 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Translate
+import com.bennybar.luli_for_reddit.feature.media.findActivity
+import com.bennybar.luli_for_reddit.core.AppLock
+import com.bennybar.luli_for_reddit.askToUnlock
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.ManageAccounts
@@ -304,7 +308,7 @@ private const val CUSTOM_MODEL = "\u0000custom"
 // what's read or hidden, how things look, how you get around, then threads and media.
 private val SETTINGS_CATEGORIES = listOf(
     listOf(
-        Triple("Feed", "Posts tab feed, For You, sort", Icons.Outlined.DynamicFeed),
+        Triple("Feed", "Home tab feed, For You, sort", Icons.Outlined.DynamicFeed),
         Triple("Read & hidden", "Read posts, history, filters, NSFW", Icons.Outlined.VisibilityOff),
         Triple("Digest", "The day's notable posts from your communities", Icons.Outlined.Newspaper),
     ),
@@ -322,7 +326,7 @@ private val SETTINGS_CATEGORIES = listOf(
     ),
     listOf(
         Triple("Data & storage", "Recently visited, cache, backup", Icons.Outlined.Storage),
-        Triple("Account", "Login, Giphy key, API usage, sign out", Icons.Outlined.ManageAccounts),
+        Triple("Account", "Login, app lock, API usage, sign out", Icons.Outlined.ManageAccounts),
     ),
     listOf(Triple("About", "Version, updates, licenses", Icons.Outlined.Info)),
 )
@@ -461,7 +465,7 @@ fun SettingsList(
             pickOption(PostSort.entries.map { PickOption(it, it.label) }, s.defaultSort)?.let(ctrl::setDefaultSort)
         })
         switch(
-            "Posts tab shows r/all", "Instead of your frontpage, which Explore's All button opens then. For You, Blend and Reddit Home don't apply. Reddit has retired r/all: with the website sign-in it stays empty.",
+            "Home tab shows r/all", "Instead of your frontpage, which Explore's All button opens then. For You, Blend and Reddit Home don't apply. Reddit has retired r/all: with the website sign-in it stays empty.",
             Icons.Rounded.Public, s.postsTabAll, ctrl::setPostsTabAll,
         )
         // Which feed the Posts tab shows: the same choice as the chips at its top, and
@@ -482,8 +486,8 @@ fun SettingsList(
             add(PickOption("subs", "Subscriptions", "Your subscriptions, sorted ${s.defaultSort.label}"))
         }
         tile(
-            "Posts tab feed",
-            if (s.postsTabAll) "r/all, while Posts tab shows r/all is on" else feedOptions.first { it.value == feedNow }.label,
+            "Home tab feed",
+            if (s.postsTabAll) "r/all, while Home tab shows r/all is on" else feedOptions.first { it.value == feedNow }.label,
             Icons.Rounded.AutoAwesome,
             onClick = launch {
                 val pick = pickOption(feedOptions, feedNow) ?: return@launch
@@ -732,9 +736,20 @@ fun SettingsList(
         ) { showHiddenSubsDialog() }
         // Content filters' switch, here too: beside the blur is where people look for it (#94).
         switch(
-            "Hide NSFW posts", "Remove them from feeds and search instead of blurring",
+            "Hide NSFW posts", "Remove them from feeds instead of blurring",
             Icons.Rounded.NoAdultContent, filters.hideNsfw, app.contentFilters::setHideNsfw,
         )
+        if (filters.hideNsfw) {
+            switch(
+                "Also in search", "Hide NSFW posts and communities from search results too",
+                Icons.Rounded.NoAdultContent, filters.hideNsfwInSearch, app.contentFilters::setHideNsfwInSearch,
+            )
+            switch(
+                "Also in communities and custom feeds",
+                "Hide NSFW posts on a community's or custom feed's own page too. Off: only in Home's feeds",
+                Icons.Rounded.NoAdultContent, filters.hideNsfwInCommunities, app.contentFilters::setHideNsfwInCommunities,
+            )
+        }
         divider("read")
 
         // ---------------------------------------------------------------- Appearance
@@ -1039,11 +1054,11 @@ fun SettingsList(
             )
         }
         switch(
-            "Back scrolls Posts to top", "On the Posts tab, back scrolls the feed to the top",
+            "Back scrolls Home to top", "On the Home tab, back scrolls the feed to the top",
             Icons.Rounded.VerticalAlignTop, s.backScrollsToTop, ctrl::setBackScrollsToTop,
         )
         switch(
-            "Back leaves the app", "On the Posts tab, once there's nothing else for back to do. Off: back never leaves the app",
+            "Back leaves the app", "On the Home tab, once there's nothing else for back to do. Off: back never leaves the app",
             Icons.AutoMirrored.Rounded.ExitToApp, s.backLeavesApp, ctrl::setBackLeavesApp,
         )
         divider("navigation-bar")
@@ -1255,6 +1270,12 @@ fun SettingsList(
             Icons.Rounded.Repeat, s.loopVideos, ctrl::setLoopVideos,
         )
         switch("Blur NSFW media", "Tap to reveal blurred images", Icons.Rounded.BlurOn, s.blurNsfw, ctrl::setBlurNsfw)
+        if (s.blurNsfw) {
+            switch(
+                "Also in NSFW communities", "Off: media isn't blurred while you're in a community marked NSFW",
+                Icons.Rounded.BlurOn, s.blurNsfwInCommunities, ctrl::setBlurNsfwInCommunities,
+            )
+        }
         switch("Mini card: tap any image or video to open fullscreen", "When on, tapping any image or video in Mini cards — including NSFW — opens it fullscreen directly instead of the post", Icons.Outlined.Visibility, s.miniThumbDirectFullscreen, ctrl::setMiniThumbDirectFullscreen)
         switch("Show all hidden content", "Show NSFW and spoiler media, spoiler text and NSFW posts in feeds without tapping to reveal or unhiding them", Icons.Outlined.Visibility, s.forceShowHidden, ctrl::setForceShowHidden)
         switch(
@@ -1597,6 +1618,22 @@ fun SettingsList(
                 nav.push(Route.RedditWeb(RedditWeb.SETTINGS, "Reddit settings"))
             }
         }
+        switch(
+            "App lock",
+            if (AppLock.available) "Your phone's fingerprint, face or PIN to open Ilay, and again after a minute away"
+            else "Set up a screen lock on your phone first",
+            Icons.Outlined.Lock, s.appLock,
+            // Turning it on asks once: it shows that unlocking works here.
+            if (!AppLock.available && !s.appLock) null else { on ->
+                if (!on) ctrl.setAppLock(false)
+                else context.findActivity()?.askToUnlock("Turn on App lock") { ok ->
+                    if (ok) {
+                        AppLock.unlock()
+                        ctrl.setAppLock(true)
+                    }
+                }
+            },
+        )
         tile(
             "Giphy API key",
             if (giphyKeySet) "Key set — tap to change or remove" else "Optional — enables the GIF picker",
@@ -1887,7 +1924,7 @@ private fun showSwipeSettings() {
             @Composable
             fun SwipeRow(label: String, key: String, value: SwipeAction, forPosts: Boolean) {
                 val options = SwipeAction.entries.filter {
-                    if (forPosts) it != SwipeAction.COLLAPSE && it != SwipeAction.TRANSLATE
+                    if (forPosts) it != SwipeAction.COLLAPSE
                     else it != SwipeAction.HIDE && it != SwipeAction.DISMISS && it != SwipeAction.HIDE_SUB
                 }
                 var open by remember { mutableStateOf(false) }

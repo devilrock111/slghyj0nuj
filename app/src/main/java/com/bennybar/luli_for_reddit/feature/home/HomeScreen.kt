@@ -166,7 +166,7 @@ private const val NOTIF_PROMPTED_PREF = "notifyInboxPrompted"
 private class NavItem(val off: ImageVector, val on: ImageVector, val label: String)
 
 private val navItems = listOf(
-    NavItem(com.bennybar.luli_for_reddit.ui.HomeOutlinedIcon, com.bennybar.luli_for_reddit.ui.HomeFilledIcon, "Posts"),
+    NavItem(com.bennybar.luli_for_reddit.ui.HomeOutlinedIcon, com.bennybar.luli_for_reddit.ui.HomeFilledIcon, "Home"),
     NavItem(Icons.Outlined.Explore, Icons.Rounded.Explore, "Explore"),
     NavItem(Icons.Rounded.MailOutline, Icons.Rounded.Mail, "Inbox"),
     NavItem(Icons.Outlined.AccountCircle, Icons.Rounded.AccountCircle, "Profile"),
@@ -192,7 +192,7 @@ fun HomeScreen() {
     val context = LocalContext.current
     var index by rememberSaveable { mutableIntStateOf(0) }
     // Screen stats: which tab, by its name only.
-    LaunchedEffect(index) { com.bennybar.luli_for_reddit.core.Analytics.homeTab(navItems[index].label) }
+    LaunchedEffect(index) { com.bennybar.luli_for_reddit.core.Analytics.homeTab(if (index == 0) "Posts" else navItems[index].label) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var lastExploreTap by remember { mutableLongStateOf(0L) }
     val unread by app.inbox.unreadCount.collectAsStateWithLifecycle()
@@ -687,7 +687,7 @@ private fun SideBar(selected: Int, current: Route?, unread: Int, open: Boolean, 
                 SideBarRow(
                     label = { Text(item.label) },
                     icon = { Icon(if (i == selected) item.on else item.off, null) },
-                    badge = if (i == 2 && unread > 0) ({ Text(if (unread > 99) "99+" else "$unread") }) else null,
+                    badge = if (i == 2 && unread > 0) ({ Badge { Text(if (unread > 99) "99+" else "$unread") } }) else null,
                     selected = i == selected,
                     onClick = { onTab(i) },
                 )

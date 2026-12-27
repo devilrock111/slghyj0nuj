@@ -29,6 +29,9 @@ final class ContentFiltersTests: XCTestCase {
 
     func testHideNsfw() {
         XCTAssertTrue(ContentFilters(hideNsfw: true).hides(post(title: "x", nsfw: true)))
+        // In search too, unless that's turned off (#471).
+        XCTAssertTrue(ContentFilters(hideNsfw: true).hidesNsfwInSearch)
+        XCTAssertFalse(ContentFilters(hideNsfw: true, hideNsfwInSearch: false).hidesNsfwInSearch)
         XCTAssertFalse(ContentFilters().hides(post(title: "x", nsfw: true)))
     }
 
@@ -38,6 +41,17 @@ final class ContentFiltersTests: XCTestCase {
         XCTAssertFalse(f.hides(post(title: "safe")))
         // Unlike a filtered subreddit, an NSFW one's page hides them too (it says so instead).
         XCTAssertTrue(f.hides(post(title: "x", sub: "nsfwsub", nsfw: true), viewingSubreddit: "nsfwsub"))
+    }
+
+    func testHideNsfwCanSpareCommunitiesAndCustomFeedsOwnPages() {
+        // #535: off, only Home's feeds hide them.
+        let p = post(title: "x", sub: "nsfwsub", nsfw: true)
+        XCTAssertNotNil(ContentFilters(hideNsfw: true).rule(p, page: true))
+        let f = ContentFilters(hideNsfw: true, hideNsfwInCommunities: false)
+        XCTAssertNotNil(f.rule(p))
+        XCTAssertNil(f.rule(p, page: true))
+        XCTAssertTrue(FeedVisibility.isPage("nsfwsub") && FeedVisibility.isPage("m::me::feed"))
+        XCTAssertFalse(FeedVisibility.isPage("") || FeedVisibility.isPage("popular") || FeedVisibility.isPage("All"))
     }
 
     func testChangingKeywordsRecompilesThePattern() {

@@ -222,7 +222,7 @@ enum class SwipeAction(val key: String, val label: String, val icon: ImageVector
     DISMISS("dismiss", "Dismiss (Home / For You)", Icons.Rounded.Close), // posts only; local, 24h
     HIDE_SUB("hideSub", "Hide subreddit 7 days (front page)", Icons.Rounded.DoNotDisturbOn), // posts only; local
     COLLAPSE("collapse", "Collapse", Icons.Rounded.UnfoldLess), // comments only
-    TRANSLATE("translate", "Translate", Icons.Rounded.Translate); // comments only (#466): Translate / Show original
+    TRANSLATE("translate", "Translate", Icons.Rounded.Translate); // Translate / Show original (comments #466, posts r/IlayFR)
 
     companion object {
         fun parse(key: String?, fallback: SwipeAction) = entries.firstOrNull { it.key == key } ?: fallback
@@ -293,6 +293,7 @@ data class Settings(
     val darkPaletteStyle: PaletteStyle = PaletteStyle.TONAL_SPOT,
     val darkSeedColor: Long = DEFAULT_SEED, // ARGB
     val blurNsfw: Boolean = true,
+    val blurNsfwInCommunities: Boolean = true, // off: not while in a community marked NSFW (#535)
     val miniThumbDirectFullscreen: Boolean = false,
     val forceShowHidden: Boolean = false,
     val defaultSort: PostSort = PostSort.BEST,
@@ -307,6 +308,7 @@ data class Settings(
     val floatingChipsSolid: Boolean = true, // the floating chips sit on the top bar's background; off: transparent, as before 2.0.58 (#91)
     val fullBarNewPost: Boolean = true, // Full top bar: a New post button beside your avatar
     val trackHistory: Boolean = true,
+    val appLock: Boolean = false, // the phone's fingerprint, face or PIN to open Ilay (r/IlayFR)
     val saveSearchHistory: Boolean = true, // Search keeps your recent searches; off: none kept or shown (#302)
     val newPostsPill: Boolean = true, // a stale feed's fresh posts wait behind a "New posts" pill (#292)
     val showRecentlyVisited: Boolean = true, // Explore and the side bar list the subreddits you opened last

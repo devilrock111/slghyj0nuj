@@ -28,7 +28,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
@@ -74,6 +77,8 @@ fun RefreshBox(
     isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier, indicatorPadding: Dp = 0.dp,
     /** How far up (px, ≤ 0) the bar over the list has slid away: the spinner goes up with it (#473). */
     indicatorShift: () -> Int = { 0 },
+    /** False: the content makes the room itself, under its [dropBelow] row, and what's above that stays (#532). */
+    contentDrops: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val state = rememberPullToRefreshState()
@@ -154,34 +159,43 @@ fun RefreshBox(
         state = state,
         indicator = {
             // A little above where Material puts it, so it sits halfway between what's above
-            // it and the content dropped under it (#484).
-            PullToRefreshDefaults.LoadingIndicator(
-                state = state,
-                isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter).offset {
-                    IntOffset(0, indicatorShift() - (INDICATOR_LIFT.toPx() * state.distanceFraction.coerceAtMost(1f)).roundToInt())
-                }.padding(top = indicatorPadding),
-            )
+            // it and the content dropped under it (#484). Material cuts it off at its own top,
+            // which goes up with it, over a divider there (#537): so it's cut here, where it stays.
+            Box(
+                Modifier.align(Alignment.TopCenter).offset { IntOffset(0, indicatorShift()) }.padding(top = indicatorPadding).drawWithContent {
+                    clipRect(left = -Float.MAX_VALUE, top = 0f, right = Float.MAX_VALUE, bottom = Float.MAX_VALUE) { this@drawWithContent.drawContent() }
+                },
+            ) {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = state,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.offset { IntOffset(0, -(INDICATOR_LIFT.toPx() * state.distanceFraction.coerceAtMost(1f)).roundToInt()) },
+                )
+            }
         },
     ) {
-        // Drawn moved only: nothing recomposes. What should stay put reads [LocalRefreshDrop].
+        // Drawn moved only: nothing recomposes.
         CompositionLocalProvider(LocalRefreshDrop provides dropNow) {
-            Box(Modifier.nestedScroll(tuck).graphicsLayer { translationY = dropNow() }, content = content)
+            Box(Modifier.nestedScroll(tuck).then(if (contentDrops) Modifier.graphicsLayer { translationY = dropNow() } else Modifier), content = content)
         }
     }
 }
 
-/**
- * How far down (px) a [RefreshBox] has its content now. What sits above the list's own
- * content, as a feed's chips, stays put with [stayOnPull] (#485), as Inbox's do.
- */
-val LocalRefreshDrop = staticCompositionLocalOf<() -> Float> { { 0f } }
+/** How far down (px) a [RefreshBox] has its content now, for [dropBelow]. */
+private val LocalRefreshDrop = staticCompositionLocalOf<() -> Float> { { 0f } }
 
-/** Keeps this item where it is while the [RefreshBox] around it brings the rest down (#485). */
+/**
+ * The pull's room opens under this list row, a feed's chips (#485): it and what's above stay
+ * put, only what's under it comes down. In a [RefreshBox] with contentDrops off. Moving the
+ * whole list down and these back up cut a community's banner off at the list's top (#532).
+ */
 @Composable
-fun Modifier.stayOnPull(): Modifier {
+fun Modifier.dropBelow(): Modifier {
     val drop = LocalRefreshDrop.current
-    return graphicsLayer { translationY = -drop() }
+    return layout { measurable, constraints ->
+        val p = measurable.measure(constraints)
+        layout(p.width, (p.height + drop().roundToInt()).coerceAtLeast(0)) { p.place(0, 0) }
+    }
 }
 
 private val INDICATOR_LIFT = 8.dp

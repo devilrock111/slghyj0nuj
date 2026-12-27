@@ -145,7 +145,7 @@ enum SwipeAction: String, CaseIterable, Sendable {
     case dismiss // posts only; local, 24h
     case hideSub // posts only; local
     case collapse // comments only
-    case translate // comments only (#466): Translate / Show original
+    case translate // Translate / Show original (comments #466, posts r/IlayFR)
 
     var key: String { rawValue }
 
@@ -330,6 +330,7 @@ struct Settings: Equatable, Sendable {
     var separateDarkColors = false
     var darkSeedColor = Settings.defaultSeed // ARGB
     var blurNsfw = true
+    var blurNsfwInCommunities = true // off: not while in a community marked NSFW (#535)
     var defaultSort: PostSort = .best
     var subredditSorts: [String: SubredditSort] = [:] // by lowercase name; overrides defaultSort there
     var defaultCommentSort = "confidence" // reddit comment sort id
@@ -341,6 +342,7 @@ struct Settings: Equatable, Sendable {
     var floatingChips = true // Home: filter chips float under the top bar past the list's own
     var fullBarNewPost = true // Full top bar: a New post button beside your avatar
     var trackHistory = true
+    var appLock = false // Face ID, Touch ID or the passcode to open Ilay (r/IlayFR)
     var saveSearchHistory = true // Search keeps your recent searches; off: none kept or shown (#302)
     var newPostsPill = true // a stale feed's fresh posts wait behind a "New posts" pill (#292)
     var showRecentlyVisited = true // Explore and the side bar list the subreddits you opened last
